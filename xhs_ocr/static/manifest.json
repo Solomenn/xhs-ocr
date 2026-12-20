@@ -1,0 +1,9 @@
+{
+  "name": "小红书 / 知乎图文提取",
+  "short_name": "图文提取",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f6f4",
+  "theme_color": "#f6f6f4",
+  "icons": [{ "src": "/icon.png", "sizes": "180x180", "type": "image/png" }]
+}

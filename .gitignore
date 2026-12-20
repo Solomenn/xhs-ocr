@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 ci-output/
+.env
+*.env
+zhihu-profile/

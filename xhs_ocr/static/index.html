@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>小红书 / 知乎图文提取</title>
+<!-- iPhone 上"添加到主屏幕"用：图标、全屏打开、名字 -->
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="图文提取">
 <link rel="stylesheet" href="/common.css">
 <style>
   main { max-width: 1080px; margin: 0 auto; padding: 4px 12px 40px; }
@@ -29,8 +34,11 @@ const input = document.getElementById("link");
 const statusEl = document.getElementById("status");
 const result = document.getElementById("result");
 
-// 打开主界面的按钮：只有在菜单栏程序里才有用
-if (native) form.append(button(ICON.books, "打开主界面（收藏）", () => tell({ action: "open-library" }), false));
+// 打开主界面的按钮：在 Mac 菜单栏里 → 让菜单栏程序打开主界面窗口；在浏览器里（例如 iPhone）→ 跳到 /library.html
+form.append(button(ICON.books, "打开主界面（收藏）", () => {
+  if (native) tell({ action: "open-library" });
+  else location.href = "/library.html";
+}, false));
 
 // window.__state：GitHub Actions 自动测试读它判断进行到哪了
 //   idle → loading（正在读取或识别） → done（全部识别完） / error（出错） / login（知乎要登录）
@@ -54,10 +62,16 @@ function starButton(note) {
 }
 
 // 知乎要登录时，在状态那一行后面放一个"登录知乎"按钮，点了打开登录窗口
+// 在 Mac 菜单栏里 → 按钮打开菜单栏程序的登录窗口；
+// 在浏览器里（服务器上）→ 提示去电脑浏览器打开 /zhihu/login 扫码（二维码要用手机上的知乎 App 扫，所以不能在同一台手机上打开）
 function showLogin(message) {
   window.__state = "login";
   setStatus(message, true);
-  if (!native) return;
+  if (!native) {
+    const url = location.origin + "/zhihu/login";
+    statusEl.append(document.createElement("br"), `请在电脑浏览器里打开 ${url} ，用知乎 App 扫码登录一次，再回来重新提取。`);
+    return;
+  }
   const b = document.createElement("button");
   b.type = "button";
   b.className = "text-button";
@@ -117,6 +131,13 @@ input.addEventListener("paste", () => {
 });
 // 小窗口打开时，如果剪贴板里是一条新的小红书或知乎链接，xhs_ocr/menubar.py 调用这个函数
 window.fromClipboard = (text) => { input.value = text; extract(); };
+// 地址里带着链接时（例如 iPhone 快捷指令打开的 /?link=https%3A%2F%2Fxhslink.com%2F...）→ 填进输入框并开始提取
+const linkParam = new URLSearchParams(location.search).get("link");
+if (linkParam) {
+  history.replaceState(null, "", "/");  // 去掉地址里的链接，刷新页面时不会再提取一次
+  input.value = linkParam;
+  extract();
+}
 // 在登录窗口里登录知乎成功后，xhs_ocr/menubar.py 调用这个函数，重新读取刚才那个链接
 window.zhihuLoggedIn = () => { if (window.__state === "login") extract(); };
 </script>

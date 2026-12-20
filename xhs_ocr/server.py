@@ -1,29 +1,37 @@
-"""本机网页服务：菜单栏小窗口（static/index.html）和主界面（static/library.html）通过下面这些地址拿数据。
+"""网页服务：提取页面（static/index.html，Mac 上显示在菜单栏小窗口里）和主界面（static/library.html）通过下面这些地址拿数据。
+Mac 上由菜单栏程序启动；服务器上用 python -m xhs_ocr --server-only 启动，iPhone 用 Safari 打开。
 
 读取帖子
 POST   /api/note           页面传来用户贴进的链接（或整段分享文字）
                            小红书链接 → 调用 XHS-Downloader 读取这条笔记
-                           知乎链接   → 调用 ZHIHU_FETCHER（xhs_ocr/menubar.py 用 macOS 的网页引擎打开链接读取）
+                           知乎链接   → 调用 ZHIHU_FETCHER（Mac 上用 macOS 的网页引擎、服务器上用 Chromium 打开链接读取）
                            → 下载每张图片，存进内存里的 IMAGES
                            → 返回帖子 ID、标题、正文、作者、每张图片的地址、是否已收藏
 GET    /img/{id}/{i}       返回 IMAGES 里第 i 张图片的字节，给页面显示
 GET    /api/ocr/{id}/{i}   识别 IMAGES 里第 i 张图片上的文字，返回这段文字
 
-收藏（存在 ~/Library/Application Support/xhs-ocr/library/帖子 ID/ 里：note.json 加上每张图片的文件）
+收藏（存在 LIBRARY/帖子 ID/ 里：note.json 加上每张图片的文件；LIBRARY 在哪见下面的 LIBRARY）
 POST   /api/library/{id}   收藏 IMAGES 里的这条帖子；还没识别的图片先识别完再存
 DELETE /api/library/{id}   取消收藏，删掉这个文件夹
 GET    /api/library        返回所有收藏，最新收藏的在前
 GET    /lib/{id}/{文件名}  返回收藏里的一张图片
+
+服务器上登录知乎（Mac 上没有这几个地址）
+GET    /zhihu/login        扫码登录页面
+GET    /zhihu/login.png    知乎登录页的截图，里面有二维码
+GET    /zhihu/status       登录了没有
 
 帖子 ID 的样子：小红书 xhs-6971a639000000002103c9f1，知乎回答 zhihu-answer-123，知乎文章 zhihu-article-456
 """
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import sys
 import time
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -39,7 +47,8 @@ from source import XHS  # noqa: E402  （XHS-Downloader 的主类，在 vendor/X
 from .ocr import read_text  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
-LIBRARY = Path.home() / "Library" / "Application Support" / "xhs-ocr" / "library"
+# 收藏文件夹：设置了环境变量 XHS_OCR_LIBRARY（服务器上）→ 用它；没设置（Mac 上）→ 用 ~/Library/Application Support/xhs-ocr/library
+LIBRARY = Path(os.environ.get("XHS_OCR_LIBRARY") or Path.home() / "Library" / "Application Support" / "xhs-ocr" / "library")
 
 XHS_LINK = re.compile(r"xhslink\.com|xiaohongshu\.com|rednote\.com")
 ZHIHU_LINK = re.compile(r"zhihu\.com")
@@ -56,13 +65,16 @@ KEEP_NOTES = 20
 # 每识别一张图片记一次用的是哪种识别，GitHub Actions 自动测试时检查
 ENGINES_USED: list[str] = []
 
-# 读知乎用的函数，由 xhs_ocr/menubar.py 启动时设置：
-# 传入知乎链接，返回一个 concurrent.futures.Future，结果是
+# 读知乎用的函数，启动时设置：
+#   Mac 菜单栏（xhs_ocr/menubar.py）→ ZhihuReader.submit，返回 concurrent.futures.Future
+#   服务器（python -m xhs_ocr --server-only）→ ZhihuBrowser.fetch（xhs_ocr/zhihu_browser.py），返回协程
+# 传入知乎链接，结果是
 #   {"state": "ok", "title": ..., "author": ..., "text": ..., "images": [图片地址, ...]}
 #   {"state": "login"}  这条内容要登录知乎才能看
 #   {"state": "error", "message": ...}
-# 只用 --server-only 启动时没有菜单栏，它是 None，知乎链接读不了
 ZHIHU_FETCHER = None
+# 服务器上的知乎浏览器（ZhihuBrowser），给 /zhihu/login 扫码登录用；Mac 菜单栏里是 None（在菜单栏的登录窗口里登录）
+ZHIHU_BROWSER = None
 
 xhs: XHS | None = None
 
@@ -106,6 +118,17 @@ async def common_js():
 @app.get("/common.css")
 async def common_css():
     return FileResponse(STATIC / "common.css", media_type="text/css")
+
+
+# iPhone "添加到主屏幕" 用的图标和说明
+@app.get("/icon.png")
+async def icon():
+    return FileResponse(STATIC / "icon.png", media_type="image/png")
+
+
+@app.get("/manifest.json")
+async def manifest():
+    return FileResponse(STATIC / "manifest.json", media_type="application/manifest+json")
 
 
 @app.post("/api/note")
@@ -178,9 +201,10 @@ async def read_zhihu(link: str) -> dict:
     else:
         raise HTTPException(400, "只支持知乎的回答和专栏文章链接。")
     if ZHIHU_FETCHER is None:
-        raise HTTPException(400, "知乎链接只能在菜单栏里的小窗口读取。")
+        raise HTTPException(400, "没有设置读知乎用的浏览器，读不了知乎链接。")
 
-    result = await asyncio.wrap_future(ZHIHU_FETCHER(url))
+    pending = ZHIHU_FETCHER(url)
+    result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
     if result["state"] == "login":
         raise HTTPException(401, {"code": "zhihu_login", "message": "这条知乎内容要登录才能看。"})
     if result["state"] != "ok":
@@ -234,6 +258,33 @@ async def ocr_text(note_id: str, index: int) -> str:
 @app.get("/api/ocr/{note_id}/{index}")
 async def ocr(note_id: str, index: int):
     return {"text": await ocr_text(note_id, index)}
+
+
+# ---------- 服务器上登录知乎 ----------
+# /zhihu/login 是一个网页：显示知乎登录页的截图（里面有二维码），每 3 秒换一张新截图，
+# 同时问 /zhihu/status 登录了没有；用知乎 App 扫码登录成功后显示"已登录"。
+
+
+def zhihu_browser():
+    if ZHIHU_BROWSER is None:
+        raise HTTPException(404, "这里不用扫码页登录知乎：在 Mac 上，右键点菜单栏图标选「登录知乎」。")
+    return ZHIHU_BROWSER
+
+
+@app.get("/zhihu/login")
+async def zhihu_login_page():
+    zhihu_browser()
+    return FileResponse(STATIC / "zhihu-login.html")
+
+
+@app.get("/zhihu/login.png")
+async def zhihu_login_png():
+    return Response(await zhihu_browser().login_png(), media_type="image/png")
+
+
+@app.get("/zhihu/status")
+async def zhihu_status():
+    return {"logged_in": await zhihu_browser().logged_in()}
 
 
 # ---------- 收藏 ----------

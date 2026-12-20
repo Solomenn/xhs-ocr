@@ -4,11 +4,11 @@ read_text(图片的字节) 返回 (这张图上识别出的文字, 用的是哪�
 
 钥匙串里存了 DeepSeek 的 API key 时 → 交给 DeepSeek 的 OCR 接口识别
   （POST https://api.deepseek.com/v1/tools/ocr，每 1000 张 1.5 元）
-没存 key，或者 DeepSeek 返回出错 → 用 macOS 自带的文字识别，在本机完成
+没存 key，或者 DeepSeek 返回出错 → 用 macOS 自带的文字识别，在本机完成（不是 Mac 时返回空文字）
   （和"照片"里长按选中图上文字是同一套）
 DeepSeek 返回的文字是空的 → 也用 macOS 自带的文字识别再认一次
 
-API key 存在钥匙串里，服务名是 xhs-ocr-deepseek，存法见 README。
+API key 先看环境变量 DEEPSEEK_API_KEY（服务器上用这个），再看钥匙串（Mac 上用这个，服务名是 xhs-ocr-deepseek），存法见 README。
 每次识别都重新读一次钥匙串，所以存进 key 以后不用重启。
 """
 
@@ -33,7 +33,7 @@ LOCAL_LOCK = threading.Lock()
 
 
 def deepseek_key() -> str:
-    """先看环境变量 DEEPSEEK_API_KEY（GitHub Actions 测试用），再看钥匙串；都没有就返回空字符串。"""
+    """先看环境变量 DEEPSEEK_API_KEY（服务器和 GitHub Actions 测试用），再看钥匙串；都没有就返回空字符串。"""
     if key := os.environ.get("DEEPSEEK_API_KEY"):
         return key
     try:
@@ -92,7 +92,12 @@ def read_text_deepseek(image_bytes: bytes, key: str) -> str:
 
 
 def read_text_local(image_bytes: bytes) -> str:
-    from ocrmac import ocrmac
+    try:
+        from ocrmac import ocrmac
+    except ImportError:
+        # 不是 Mac（例如部署在 Linux 服务器上），没有 macOS 自带的文字识别：这张图返回空文字，不让整个请求失败
+        logging.warning("这台机器不是 Mac，没有 macOS 自带的文字识别；请设置 DEEPSEEK_API_KEY")
+        return ""
 
     image = Image.open(BytesIO(image_bytes)).convert("RGB")
     # 先用实况文本（livetext，macOS 13 起才有）识别。

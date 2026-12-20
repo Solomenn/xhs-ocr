@@ -24,6 +24,8 @@ dependencies = [
     "pyobjc-framework-Cocoa>=11.0; sys_platform == 'darwin'",
     "pyobjc-framework-WebKit>=11.0; sys_platform == 'darwin'",
     "pillow>=11.0.0",
+    # 服务器上读知乎：用 Playwright 开 Chromium（Mac 上用 macOS 自带的网页引擎，不需要它）
+    "playwright>=1.50; sys_platform == 'linux'",
 ]
 
 [tool.uv]

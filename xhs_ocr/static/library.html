@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>收藏</title>
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="图文提取">
 <style>
 /* 样式照 Solomenn/nnTRANS 的 index.html：左边目录栏，右边居中的宋体正文 */
 :root{
@@ -48,6 +52,8 @@ a:hover{border-bottom-color:var(--accent)}
 #menu{display:none;margin-right:auto;border:0;background:none;font-size:22px;cursor:pointer;color:var(--text)}
 #bar button.icon{border:0;background:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--muted);cursor:pointer}
 #bar button.icon:hover{background:#eceef1;color:var(--text)}
+#bar button.back{border:0;background:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--text);cursor:pointer;margin-right:auto}
+body:has(#bar .back) #menu{margin-right:0}
 button.done{color:#1a9f5a !important}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
@@ -102,6 +108,12 @@ let notes = [];
 let current = null;   // 右边正在显示的帖子 ID
 let source = "all";   // 分类标签：all / xhs / zhihu
 
+// 在浏览器里（例如 iPhone）打开时，顶栏左边加一个回到提取页面的按钮；Mac 上主界面是单独的窗口，不需要
+if (!native) {
+  const back = button('<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>', "回到提取页面", () => { location.href = "/"; }, false);
+  back.classList.add("back");
+  document.getElementById("menu").after(back);
+}
 // 窄窗口里目录栏收起来，点左上角 ☰ 打开；点了列表里的帖子再收起
 document.getElementById("menu").onclick = () => document.body.classList.toggle("menu");
 

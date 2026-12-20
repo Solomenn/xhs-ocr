@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录知乎</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px; text-align: center; }
+  h1 { margin: 0 0 8px; }
+  img { width: 100%; border: 1px solid var(--line); border-radius: 12px; margin-top: 14px; background: var(--card); }
+  .ok { color: var(--ok); font-size: 20px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>登录知乎</h1>
+  <div id="status" class="status">用手机上的知乎 App 扫下面截图里的二维码。截图每 3 秒更新一次。</div>
+  <img id="shot" alt="知乎登录页截图">
+</main>
+<script>
+// 这个页面在服务器上（python -m xhs_ocr --server-only）才有：
+// 每 3 秒问一次 /zhihu/status，还没登录 → 换一张 /zhihu/login.png 截图；登录了 → 显示"已登录"，不再刷新
+const shot = document.getElementById("shot");
+const statusEl = document.getElementById("status");
+async function tick() {
+  const { logged_in } = await (await fetch("/zhihu/status")).json();
+  if (logged_in) {
+    shot.remove();
+    statusEl.className = "ok";
+    statusEl.innerHTML = '已登录。<a href="/">回到提取页面</a>';
+    return;
+  }
+  shot.src = "/zhihu/login.png?t=" + Date.now();
+  setTimeout(tick, 3000);
+}
+tick();
+</script>
+</body>
+</html>

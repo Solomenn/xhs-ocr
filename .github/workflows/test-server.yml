@@ -1,0 +1,65 @@
+name: 测服务器模式（iPhone 用）
+
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: 用来测试的小红书笔记链接（不用登录也能看到的图文笔记）
+        required: true
+      zhihu_link:
+        description: 知乎专栏文章链接（不用登录也能看到）
+        required: true
+        default: https://zhuanlan.zhihu.com/p/28852607
+      zhihu_answer_link:
+        description: 知乎回答链接（没登录，应该提示要登录）
+        required: true
+        default: https://www.zhihu.com/question/2117593105037893837/answer/2117982404795286015
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: 安装 uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # 读知乎用 Chromium；iPhone 截图用 WebKit（Safari 的网页引擎）
+      - name: 安装依赖
+        run: |
+          uv sync
+          uv run playwright install --with-deps chromium webkit
+
+      - name: 启动服务（和服务器上一样：python -m xhs_ocr --server-only）
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          XHS_OCR_LIBRARY: ${{ runner.temp }}/library
+        run: |
+          nohup uv run python -m xhs_ocr --server-only > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:5577/ > /dev/null && break; sleep 1; done
+
+      - name: 跑整条流程，截 iPhone 尺寸的图
+        timeout-minutes: 15
+        env:
+          LINK: ${{ inputs.link }}
+          ZHIHU_LINK: ${{ inputs.zhihu_link }}
+          ZHIHU_ANSWER_LINK: ${{ inputs.zhihu_answer_link }}
+        run: uv run python tests/server_e2e.py "$LINK" "$ZHIHU_LINK" "$ZHIHU_ANSWER_LINK" ci-output
+
+      # 截图和结果推到 ci-output 分支（每次覆盖），不碰 main
+      - name: 推送截图和结果
+        if: always()
+        run: |
+          mkdir -p ci-output && cp server.log ci-output/ 2>/dev/null || true
+          cd ci-output
+          git init -q -b ci-output
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q --allow-empty -m "服务器模式测试结果 ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output
