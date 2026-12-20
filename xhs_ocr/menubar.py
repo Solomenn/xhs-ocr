@@ -200,12 +200,12 @@ class SelfTest(NSObject):
 
     def tick_(self, timer):
         if time.time() - self.started > 240:
-            self.finish(timer, "超时")
+            self.finishTimer_verdict_(timer, "超时")
             return
         if self.step == "wait":
             self.app.webview.evaluateJavaScript_completionHandler_(
                 "document.getElementById('status').textContent",
-                lambda status, _error: self.onStatus(status),
+                lambda status, _error: self.onStatus_(status),
             )
         elif self.step == "copied_text":
             self.result["复制全部文字"] = NSPasteboard.generalPasteboard().stringForType_(NSPasteboardTypeString) or ""
@@ -218,9 +218,9 @@ class SelfTest(NSObject):
             self.result["复制图片后剪贴板里的类型"] = [str(t) for t in types]
             subprocess.run(["screencapture", "-x", str(self.out / "menubar.png")])
             ok = len(self.result["复制全部文字"]) > 10 and any("tiff" in t or "png" in t for t in self.result["复制图片后剪贴板里的类型"])
-            self.finish(timer, "通过" if ok else "失败")
+            self.finishTimer_verdict_(timer, "通过" if ok else "失败")
 
-    def onStatus(self, status):
+    def onStatus_(self, status):
         self.result["状态"] = str(status)
         if status and ("识别完" in status or "失败" in status or "没能" in status):
             self.app.webview.evaluateJavaScript_completionHandler_(
@@ -228,7 +228,7 @@ class SelfTest(NSObject):
             )
             self.step = "copied_text"
 
-    def finish(self, timer, verdict):
+    def finishTimer_verdict_(self, timer, verdict):
         timer.invalidate()
         self.result["结论"] = verdict
         (self.out / "selftest.json").write_text(json.dumps(self.result, ensure_ascii=False, indent=2))

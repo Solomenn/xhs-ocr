@@ -40,5 +40,5 @@ jobs:
           mkdir -p ci-output && cd ci-output
           git init -q -b ci-output
           git add -A
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "测试结果 ${{ github.run_id }}"
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q --allow-empty -m "测试结果 ${{ github.run_id }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output
