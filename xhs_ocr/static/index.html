@@ -48,7 +48,13 @@
   .row .text { padding-right: 40px; min-height: 2em; }
   .spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%; animation: s .8s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
-  @media (max-width: 720px) { .row { grid-template-columns: 1fr; } }
+  @media (max-width: 720px) {
+    main { padding: 4px 12px 40px; }
+    .row { grid-template-columns: 1fr; gap: 12px; }
+    .row .text { padding-right: 0; }
+    .row > .tools { position: static; justify-content: flex-end; margin-top: -8px; }
+    .card { padding: 14px; }
+  }
 </style>
 </head>
 <body>
@@ -100,10 +106,18 @@ function button(icon, title, onClick) {
   return b;
 }
 
-const copyText = (text) => navigator.clipboard.writeText(text);
+// 在菜单栏的小窗口里打开时，xhs_ocr/menubar.py 提供了 webkit.messageHandlers.copy，复制交给它写进系统剪贴板；
+// 在浏览器里打开时没有它，用浏览器自己的剪贴板接口
+const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.copy;
 
-// 剪贴板只收 PNG：先把图片画到画布上，再从画布导出 PNG
+async function copyText(text) {
+  if (native) return native.postMessage({ text });
+  await navigator.clipboard.writeText(text);
+}
+
 async function copyImage(img) {
+  if (native) return native.postMessage({ image: img.getAttribute("src") });
+  // 浏览器的剪贴板只收 PNG：先把图片画到画布上，再从画布导出 PNG
   const png = new Promise((resolve, reject) => {
     const canvas = document.createElement("canvas");
     canvas.width = img.naturalWidth;
@@ -211,6 +225,8 @@ async function extract() {
 }
 
 form.onsubmit = (e) => { e.preventDefault(); extract(); };
+// 菜单栏小窗口打开时，如果剪贴板里是一条新的小红书链接，xhs_ocr/menubar.py 调用这个函数
+window.fromClipboard = (text) => { input.value = text; extract(); };
 // 往空输入框里粘贴时直接开始提取，不用再按回车
 input.addEventListener("paste", () => {
   if (input.value.trim() === "") setTimeout(extract, 0);

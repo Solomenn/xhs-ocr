@@ -1,34 +1,22 @@
-"""启动本机网页服务，然后用默认浏览器打开页面。
+"""运行方式：uv run python -m xhs_ocr
 
-运行方式：uv run python -m xhs_ocr
-加 --no-browser 时只启动服务、不打开浏览器（GitHub Actions 里测试用）。
+不加参数：启动菜单栏图标（只能在 Mac 上）。
+加 --server-only：只启动本机网页服务，用浏览器打开 http://127.0.0.1:5577 使用（调试用）。
+加 --selftest 链接 输出文件夹：GitHub Actions 里自动测试用，见 xhs_ocr/menubar.py 里的 SelfTest。
 """
 
-import socket
 import sys
-import threading
-import webbrowser
 
 import uvicorn
 
-HOST = "127.0.0.1"
-PORT = 5577
-
-
-def already_running() -> bool:
-    with socket.socket() as s:
-        return s.connect_ex((HOST, PORT)) == 0
-
 
 def main():
-    # 服务已经在运行（例如又双击了一次启动.command）→ 只打开页面，不再启动第二个
-    if already_running():
-        webbrowser.open(f"http://{HOST}:{PORT}")
-        return
-    if "--no-browser" not in sys.argv:
-        # 服务启动要一两秒，等一下再打开页面
-        threading.Timer(2.0, webbrowser.open, [f"http://{HOST}:{PORT}"]).start()
-    uvicorn.run("xhs_ocr.server:app", host=HOST, port=PORT, log_level="warning")
+    if "--server-only" in sys.argv:
+        uvicorn.run("xhs_ocr.server:app", host="127.0.0.1", port=5577, log_level="warning")
+    else:
+        from .menubar import main as menubar_main
+
+        menubar_main()
 
 
 if __name__ == "__main__":

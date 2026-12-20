@@ -24,29 +24,20 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: 安装依赖
-        run: |
-          uv sync
-          uv run --with playwright python -m playwright install chromium
+        run: uv sync
 
-      - name: 启动本机服务
-        run: |
-          nohup uv run python -m xhs_ocr --no-browser > server.log 2>&1 &
-          for i in $(seq 1 60); do curl -s http://127.0.0.1:5577/ > /dev/null && break; sleep 1; done
-
+      # 启动菜单栏图标，自动把链接放进剪贴板、打开小窗口、等识别完、点复制按钮检查剪贴板、截屏
       - name: 跑整条流程
+        timeout-minutes: 8
         env:
           LINK: ${{ inputs.link }}
-        run: PYTHONPATH=. uv run --with playwright python tests/e2e.py "$LINK" ci-output
-
-      - name: 上传截图和结果
-        if: always()
-        run: cp server.log ci-output/ 2>/dev/null || true
+        run: uv run python -m xhs_ocr --selftest "$LINK" ci-output
 
       # 截图和结果推到 ci-output 分支（每次覆盖），不碰 main
       - name: 推送截图和结果
         if: always()
         run: |
-          cd ci-output
+          mkdir -p ci-output && cd ci-output
           git init -q -b ci-output
           git add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "测试结果 ${{ github.run_id }}"

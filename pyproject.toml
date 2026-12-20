@@ -20,6 +20,9 @@ dependencies = [
     "websockets>=17.0.1",
     # 识别图片文字：调用 macOS 自带的文字识别
     "ocrmac>=1.0.1; sys_platform == 'darwin'",
+    # 菜单栏图标和弹出的小窗口：调用 macOS 的 AppKit 和 WebKit
+    "pyobjc-framework-Cocoa>=11.0; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit>=11.0; sys_platform == 'darwin'",
     "pillow>=11.0.0",
 ]
 
