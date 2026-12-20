@@ -1,0 +1,16 @@
+{
+  "id": "zhihu-answer-2117982404795286015",
+  "source": "zhihu",
+  "link": "https://www.zhihu.com/question/2117593105037893837/answer/2117982404795286015",
+  "title": "如何看待 Blacklight 对中国工程院院士、清华信息科学技术学院院长戴琼海团队论文的造假质疑？",
+  "desc": "我觉得Blacklight这次提出的质疑有很强的说服力。\n\n因为，这个质疑是找到了能够复现论文中部分数据的随机数生成程序——这个证据力度就高多了。\n\n我查阅了Blacklight公布的名单及12月18日更新的详细复现报告，其中至少有两篇戴琼海院士作为共同通讯作者发表的论文值得关注，分别发表在《Nature》和《Nature Methods》上。\n\n先看第一篇——2024年发表在《Nature》上的论文，链接如下：\n\nFully forward mode training for optical neural networks\n\n这篇文章研究的是光学神经网络的全前向训练方法，清华大学官网当时还专门报道了这项研究成果[1]。\n\n清华大学官网当时还专门报道了这项研究成果\n\nBlacklight发现的问题主要集中在论文的图3b，如下图。\n\n论文的图3b\n\n图3b中的两条实线代表作者提出的方法在两种散射介质下的训练结果。\n\nBlacklight发现，两条曲线从第51次至第100次迭代的全部100个数据点，都可以通过在一个固定数值上叠加MATLAB生成的随机数来复现，相关系数分别高达0.999951和0.999984，结果如下[2]：\n\nBlacklight提取数据与随机数重建结果的对比\n\n而且，这些随机数来自MATLAB默认随机数生成器中的特定连续序列。\n\n这意味着什么？\n\n如果Blacklight的分析无误，那么曲线后半段看起来很自然的训练波动，极有可能是人为添加的随机扰动。\n\n第二篇是2023年发表在《Nature Methods》上的论文，链接如下：\n\nRapid detection of neurons in widefield calcium imaging datasets after training with synthetic data\n\n这篇论文暴露出来的问题，在我看来，更严重。\n\n论文图3，重点关注下面的图3h中的统计结果。论文原图及完整说明\n\n原文图3h\n\n作者在图3h中比较了两种神经元识别算法在五次记录中的表现，涉及F1分数、精确率和灵敏度三个指标，共计30个数据点。\n\nBlacklight发现，使用MATLAB中14至19这六个连续的随机数种子，在总体统计值的基础上添加随机扰动，就可以复现其中29个数据点，精度达到原始文件所保存的约15位有效数字[3]。\n\n关键在于，原论文明确表示，图中的均值和标准差来自五次记录，而不是计算机生成的模拟数据。\n\n这就直接影响了论文定量评价结果的真实性了。\n\n最后，希望看到戴琼海团队回应质疑，也希望清华大学调查清楚。\n\n好了，写到这里。\n\n参考\n^https://www.tsinghua.edu.cn/en/info/1245/13718.htm\n^https://blacklight.science/posts/papers-report-rng-data/recipes/PMC11306102/\n^Blacklight详细复现报告及代码 https://blacklight.science/posts/papers-report-rng-data/recipes/PMC10172132/",
+  "tags": "",
+  "author": "黄河边儿",
+  "type": "回答",
+  "image_urls": [
+    "https://pic1.zhimg.com/v2-d6f95881eabe290fbcc7536ee62ab4bf_r.jpg?source=2c26e567",
+    "https://pica.zhimg.com/v2-42b3b6dffa839da4d65930bf7bbe616e_r.jpg?source=2c26e567",
+    "https://pica.zhimg.com/v2-8bc8529ec308acaf18a95bc65d70409e_r.jpg?source=2c26e567",
+    "https://pic1.zhimg.com/v2-5df585a8398e2567cf0f06b6463ad817_r.jpg?source=2c26e567"
+  ]
+}

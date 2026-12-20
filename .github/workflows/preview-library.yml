@@ -1,0 +1,28 @@
+name: 临时：主界面截图
+on:
+  push:
+    branches: [preview]
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync
+      - env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: PYTHONPATH=. uv run python tests/preview_library.py tests/zhihu_answer_sample.json
+      - run: uv run python -m xhs_ocr --preview-library ci-output
+        timeout-minutes: 3
+      - if: always()
+        run: |
+          mkdir -p ci-output && cd ci-output
+          git init -q -b ci-output && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q --allow-empty -m "主界面截图 ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output

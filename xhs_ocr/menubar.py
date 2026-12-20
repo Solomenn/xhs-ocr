@@ -556,6 +556,31 @@ def main():
     application.setActivationPolicy_(NSApplicationActivationPolicyAccessory)  # 不在程序坞里显示图标
     application.setMainMenu_(main_menu())
     app = App()
+    if "--preview-library" in sys.argv:
+        out = Path(sys.argv[sys.argv.index("--preview-library") + 1])
+        out.mkdir(parents=True, exist_ok=True)
+        app.open_library()
+        shots = iter([
+            (5, None, "主界面-1.png"),
+            (3, "window.scrollTo(0, 2200)", "主界面-2.png"),
+            (3, "window.scrollTo(0, 3300)", "主界面-3.png"),
+        ])
+        state = {"next": time.time()}
+
+        def step(timer):
+            if time.time() < state["next"]:
+                return
+            if "shot" in state:
+                subprocess.run(["screencapture", "-x", str(out / state.pop("shot"))])
+            try:
+                wait, js, name = next(shots)
+            except StopIteration:
+                os._exit(0)
+            if js:
+                app.library_webview.evaluateJavaScript_completionHandler_(js, None)
+            state.update(next=time.time() + wait, shot=name)
+
+        every(0.5, step)
     if "--selftest" in sys.argv:
         import logging
 
