@@ -219,6 +219,12 @@ class SelfTest(NSObject):
         elif self.step == "copied_image":
             types = NSPasteboard.generalPasteboard().types() or []
             self.result["复制图片后剪贴板里的类型"] = [str(t) for t in types]
+            # 测试机上没有人点过图标，程序不在前台，小窗口可能已经自己关了；截图前重新打开，等一秒再截
+            self.result["截图前小窗口是否开着"] = bool(self.app.popover.isShown())
+            if not self.app.popover.isShown():
+                self.app.show()
+            self.step = "shoot"
+        elif self.step == "shoot":
             subprocess.run(["screencapture", "-x", str(self.out / "menubar.png")])
             ok = len(self.result["复制全部文字"]) > 10 and any("tiff" in t or "png" in t for t in self.result["复制图片后剪贴板里的类型"])
             self.finishTimer_verdict_(timer, "通过" if ok else "失败")
