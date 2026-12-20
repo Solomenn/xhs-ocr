@@ -223,8 +223,11 @@ class SelfTest(NSObject):
             self.result["截图前小窗口是否开着"] = bool(self.app.popover.isShown())
             if not self.app.popover.isShown():
                 self.app.show()
+            # 往下滚一点，让截图里能看到第一张图片和它下面识别出的文字；再等 3 秒让页面画完
+            self.app.webview.evaluateJavaScript_completionHandler_("window.scrollTo(0, 260)", None)
+            self.shoot_at = time.time() + 3
             self.step = "shoot"
-        elif self.step == "shoot":
+        elif self.step == "shoot" and time.time() >= self.shoot_at:
             subprocess.run(["screencapture", "-x", str(self.out / "menubar.png")])
             ok = len(self.result["复制全部文字"]) > 10 and any("tiff" in t or "png" in t for t in self.result["复制图片后剪贴板里的类型"])
             self.finishTimer_verdict_(timer, "通过" if ok else "失败")
