@@ -31,6 +31,8 @@ jobs:
         timeout-minutes: 8
         env:
           LINK: ${{ inputs.link }}
+          # 仓库 Settings → Secrets 里存了 DEEPSEEK_API_KEY 时用 DeepSeek 识别，没存时用 macOS 自带的文字识别
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: uv run python -m xhs_ocr --selftest "$LINK" ci-output
 
       # 截图和结果推到 ci-output 分支（每次覆盖），不碰 main

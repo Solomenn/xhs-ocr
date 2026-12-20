@@ -1,18 +1,83 @@
 """识别一张图片上的文字。
 
-read_text(图片的字节) 返回这张图上识别出的文字，每一行文字占一行。
-识别用的是 macOS 自带的文字识别（和"照片"里长按选中图上文字是同一套），
-在本机完成，不联网。
+read_text(图片的字节) 返回 (这张图上识别出的文字, 用的是哪种识别)。
+
+钥匙串里存了 DeepSeek 的 API key 时 → 交给 DeepSeek 的 OCR 接口识别
+  （POST https://api.deepseek.com/v1/tools/ocr，每 1000 张 1.5 元）
+没存 key，或者 DeepSeek 返回出错 → 用 macOS 自带的文字识别，在本机完成
+  （和"照片"里长按选中图上文字是同一套）
+
+API key 存在钥匙串里，服务名是 xhs-ocr-deepseek，存法见 README。
+每次识别都重新读一次钥匙串，所以存进 key 以后不用重启。
 """
 
+import json
+import logging
+import os
+import re
+import subprocess
+import threading
 from io import BytesIO
 
+from curl_cffi import CurlMime, requests
 from PIL import Image
 
 LANGUAGES = ["zh-Hans", "en-US"]
+DEEPSEEK_OCR = "https://api.deepseek.com/v1/tools/ocr"
+KEYCHAIN_SERVICE = "xhs-ocr-deepseek"
+
+# macOS 自带的文字识别一次只识别一张：它本身会用满多个核，同时识别几张不会更快
+LOCAL_LOCK = threading.Lock()
 
 
-def read_text(image_bytes: bytes) -> str:
+def deepseek_key() -> str:
+    """先看环境变量 DEEPSEEK_API_KEY（GitHub Actions 测试用），再看钥匙串；都没有就返回空字符串。"""
+    if key := os.environ.get("DEEPSEEK_API_KEY"):
+        return key
+    try:
+        result = subprocess.run(
+            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:  # 不是 Mac，没有 security 命令
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def read_text(image_bytes: bytes) -> tuple[str, str]:
+    if key := deepseek_key():
+        try:
+            return read_text_deepseek(image_bytes, key), "deepseek"
+        except Exception as error:
+            logging.warning("DeepSeek 识别失败，改用 macOS 自带的文字识别：%s", error)
+    with LOCAL_LOCK:
+        return read_text_local(image_bytes), "macos"
+
+
+def read_text_deepseek(image_bytes: bytes, key: str) -> str:
+    form = CurlMime()
+    form.addpart("purpose", data=b"text_recognition")
+    form.addpart("file", filename="image.png", content_type="image/png", data=image_bytes)
+    response = requests.post(
+        DEEPSEEK_OCR,
+        headers={"Authorization": f"Bearer {key}"},
+        multipart=form,
+        timeout=180,
+    )
+    form.close()
+    # 识别过程中服务端一直发换行符保持连接，识别完再发一个 JSON；开头的换行符不影响解析
+    body = json.loads(response.text)
+    if response.status_code != 200 or "error" in body:
+        raise RuntimeError(f"HTTP {response.status_code}：{body.get('error', body)}")
+    text = "\n".join(page["text"] for page in body["pages"])
+    # 逐页识别的结果里可能带着 <｜ref｜>、<｜box｜> 这样的标记和 [[x1, y1, x2, y2]] 这样的坐标，去掉
+    text = re.sub(r"<｜[^｜]*｜>", "", text)
+    text = re.sub(r"\[\[[\d.,\s]+\]\]", "", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def read_text_local(image_bytes: bytes) -> str:
     from ocrmac import ocrmac
 
     image = Image.open(BytesIO(image_bytes)).convert("RGB")

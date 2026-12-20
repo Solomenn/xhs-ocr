@@ -5,7 +5,7 @@ POST /api/note        页面传来用户贴进的链接（或整段分享文字�
                       → 下载每张图片，存进内存里的 IMAGES
                       → 返回标题、正文、标签和每张图片的地址
 GET  /img/{id}/{i}    返回 IMAGES 里第 i 张图片的字节，给页面显示
-GET  /api/ocr/{id}/{i} 识别 IMAGES 里第 i 张图片上的文字，返回这段文字
+GET  /api/ocr/{id}/{i} 识别 IMAGES 里第 i 张图片上的文字，返回这段文字和用的是哪种识别（deepseek 或 macos）
 """
 
 import asyncio
@@ -32,8 +32,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 IMAGES: dict[str, list[tuple[bytes, str]]] = {}
 KEEP_NOTES = 20
 
-# 识别文字一次只识别一张图片：macOS 的文字识别本身会用满多个核，同时识别几张不会更快
-OCR_LOCK = asyncio.Lock()
+# 每识别一张图片记一次用的是哪种识别，GitHub Actions 自动测试时检查
+ENGINES_USED: list[str] = []
 
 xhs: XHS | None = None
 
@@ -127,6 +127,6 @@ async def image(note_id: str, index: int):
 @app.get("/api/ocr/{note_id}/{index}")
 async def ocr(note_id: str, index: int):
     content, _ = get_image(note_id, index)
-    async with OCR_LOCK:
-        text = await asyncio.to_thread(read_text, content)
-    return {"text": text}
+    text, engine = await asyncio.to_thread(read_text, content)
+    ENGINES_USED.append(engine)
+    return {"text": text, "engine": engine}

@@ -229,7 +229,11 @@ class SelfTest(NSObject):
             self.step = "shoot"
         elif self.step == "shoot" and time.time() >= self.shoot_at:
             subprocess.run(["screencapture", "-x", str(self.out / "menubar.png")])
+            self.result["每张图片用的识别"] = server.ENGINES_USED
             ok = len(self.result["复制全部文字"]) > 10 and any("tiff" in t or "png" in t for t in self.result["复制图片后剪贴板里的类型"])
+            # 设置了 DEEPSEEK_API_KEY 时，每张图片都应该是 DeepSeek 识别的
+            if os.environ.get("DEEPSEEK_API_KEY"):
+                ok = ok and set(server.ENGINES_USED) == {"deepseek"}
             self.finishTimer_verdict_(timer, "通过" if ok else "失败")
 
     def onStatus_(self, status):

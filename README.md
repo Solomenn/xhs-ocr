@@ -2,7 +2,7 @@
 
 菜单栏小工具：在小红书里复制一条笔记的链接，点菜单栏图标，弹出的小窗口里就显示这条笔记的正文、每张图片，以及每张图片上识别出的文字。每段文字和每张图片旁边都有复制按钮。
 
-读取笔记用的是 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（放在 vendor/XHS-Downloader）；识别图片上的文字用的是 macOS 自带的文字识别，在本机完成，不联网。只能在 Mac 上用。
+读取笔记用的是 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（放在 vendor/XHS-Downloader）。识别图片上的文字用 DeepSeek 的 OCR 接口（每 1000 张 1.5 元）；没存 DeepSeek 的 API key，或者 DeepSeek 出错时，用 macOS 自带的文字识别，在本机完成。只能在 Mac 上用。
 
 ## 安装（只做一次）
 
@@ -11,6 +11,16 @@
 ```bash
 git clone --recursive https://github.com/Solomenn/xhs-ocr ~/xhs-ocr
 ```
+
+## 存 DeepSeek 的 API key（只做一次）
+
+在终端里运行下面这行，按提示粘贴 key（输入时不显示，要粘贴两次）。key 存进 macOS 的钥匙串，不会写进任何文件：
+
+```bash
+security add-generic-password -U -s xhs-ocr-deepseek -a deepseek -w
+```
+
+存完马上生效，不用重启。不存的话，用 macOS 自带的文字识别。
 
 ## 使用
 
