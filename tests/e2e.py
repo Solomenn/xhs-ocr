@@ -4,7 +4,7 @@
 2. 读取笔记：对已经启动的本机服务 POST /api/note，检查拿到了正文和图片
 3. 页面：用浏览器打开页面、粘贴链接，等文字全部识别完后截图
 
-运行：uv run --with playwright python tests/e2e.py "小红书链接" 输出文件夹
+运行：PYTHONPATH=. uv run --with playwright python tests/e2e.py "小红书链接" 输出文件夹
 """
 
 import json

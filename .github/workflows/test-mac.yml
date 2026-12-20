@@ -33,7 +33,7 @@ jobs:
       - name: 跑整条流程
         env:
           LINK: ${{ inputs.link }}
-        run: uv run --with playwright python tests/e2e.py "$LINK" ci-output
+        run: PYTHONPATH=. uv run --with playwright python tests/e2e.py "$LINK" ci-output
 
       - name: 上传截图和结果
         if: always()
