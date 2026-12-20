@@ -86,6 +86,8 @@ def read_text_deepseek(image_bytes: bytes, key: str) -> str:
     # 逐页识别的结果里可能带着 <｜ref｜>、<｜box｜> 这样的标记和 [[x1, y1, x2, y2]] 这样的坐标，去掉
     text = re.sub(r"<｜[^｜]*｜>", "", text)
     text = re.sub(r"\[\[[\d.,\s]+\]\]", "", text)
+    # DeepSeek 有时按 Markdown 格式返回：去掉行首表示标题的 "# "，把 "\*" 还原成 "*"
+    text = re.sub(r"^#+\s+", "", text, flags=re.M).replace("\\*", "*")
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
