@@ -1,16 +1,29 @@
-"""本机网页服务：浏览器里的页面通过下面三个地址拿数据。
+"""本机网页服务：菜单栏小窗口（static/index.html）和主界面（static/library.html）通过下面这些地址拿数据。
 
-POST /api/note        页面传来用户贴进的链接（或整段分享文字）
-                      → 调用 XHS-Downloader 读取这条笔记
-                      → 下载每张图片，存进内存里的 IMAGES
-                      → 返回标题、正文、标签和每张图片的地址
-GET  /img/{id}/{i}    返回 IMAGES 里第 i 张图片的字节，给页面显示
-GET  /api/ocr/{id}/{i} 识别 IMAGES 里第 i 张图片上的文字，返回这段文字和用的是哪种识别（deepseek 或 macos）
+读取帖子
+POST   /api/note           页面传来用户贴进的链接（或整段分享文字）
+                           小红书链接 → 调用 XHS-Downloader 读取这条笔记
+                           知乎链接   → 调用 ZHIHU_FETCHER（xhs_ocr/menubar.py 用 macOS 的网页引擎打开链接读取）
+                           → 下载每张图片，存进内存里的 IMAGES
+                           → 返回帖子 ID、标题、正文、作者、每张图片的地址、是否已收藏
+GET    /img/{id}/{i}       返回 IMAGES 里第 i 张图片的字节，给页面显示
+GET    /api/ocr/{id}/{i}   识别 IMAGES 里第 i 张图片上的文字，返回这段文字
+
+收藏（存在 ~/Library/Application Support/xhs-ocr/library/帖子 ID/ 里：note.json 加上每张图片的文件）
+POST   /api/library/{id}   收藏 IMAGES 里的这条帖子；还没识别的图片先识别完再存
+DELETE /api/library/{id}   取消收藏，删掉这个文件夹
+GET    /api/library        返回所有收藏，最新收藏的在前
+GET    /lib/{id}/{文件名}  返回收藏里的一张图片
+
+帖子 ID 的样子：小红书 xhs-6971a639000000002103c9f1，知乎回答 zhihu-answer-123，知乎文章 zhihu-article-456
 """
 
 import asyncio
+import json
 import re
+import shutil
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -26,14 +39,30 @@ from source import XHS  # noqa: E402  （XHS-Downloader 的主类，在 vendor/X
 from .ocr import read_text  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
+LIBRARY = Path.home() / "Library" / "Application Support" / "xhs-ocr" / "library"
 
-# IMAGES[笔记 ID] = [(第 0 张图片的字节, 它的类型), (第 1 张……), ...]
-# 只存最近读取的几条笔记，程序关掉就清空
+XHS_LINK = re.compile(r"xhslink\.com|xiaohongshu\.com|rednote\.com")
+ZHIHU_LINK = re.compile(r"zhihu\.com")
+
+# 最近读取的帖子，程序关掉就清空，只存最近 KEEP_NOTES 条：
+#   NOTES[帖子 ID]  = /api/note 返回的内容（标题、正文、作者……），收藏时写进 note.json
+#   IMAGES[帖子 ID] = [(第 0 张图片的字节, 它的类型), (第 1 张……), ...]
+#   TEXTS[帖子 ID]  = {第几张: 识别出的文字}，识别过的不再识别第二次
+NOTES: dict[str, dict] = {}
 IMAGES: dict[str, list[tuple[bytes, str]]] = {}
+TEXTS: dict[str, dict[int, str]] = {}
 KEEP_NOTES = 20
 
 # 每识别一张图片记一次用的是哪种识别，GitHub Actions 自动测试时检查
 ENGINES_USED: list[str] = []
+
+# 读知乎用的函数，由 xhs_ocr/menubar.py 启动时设置：
+# 传入知乎链接，返回一个 concurrent.futures.Future，结果是
+#   {"state": "ok", "title": ..., "author": ..., "text": ..., "images": [图片地址, ...]}
+#   {"state": "login"}  这条内容要登录知乎才能看
+#   {"state": "error", "message": ...}
+# 只用 --server-only 启动时没有菜单栏，它是 None，知乎链接读不了
+ZHIHU_FETCHER = None
 
 xhs: XHS | None = None
 
@@ -64,28 +93,62 @@ async def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/library.html")
+async def library_page():
+    return FileResponse(STATIC / "library.html")
+
+
+@app.get("/common.js")
+async def common_js():
+    return FileResponse(STATIC / "common.js", media_type="text/javascript")
+
+
+@app.get("/common.css")
+async def common_css():
+    return FileResponse(STATIC / "common.css", media_type="text/css")
+
+
 @app.post("/api/note")
 async def note(request: NoteRequest):
-    results = await xhs.extract(request.link, download=False, check_record=False)
+    if ZHIHU_LINK.search(request.link):
+        data = await read_zhihu(request.link)
+    elif XHS_LINK.search(request.link):
+        data = await read_xhs(request.link)
+    else:
+        raise HTTPException(400, "这不是小红书或知乎的链接。")
+
+    urls = data.pop("image_urls")
+    referer = "https://www.zhihu.com/" if data["source"] == "zhihu" else ""
+    images = await asyncio.gather(*(download(u, referer) for u in urls))
+    note_id = data["id"]
+    NOTES[note_id] = data
+    IMAGES[note_id] = images
+    TEXTS[note_id] = {}
+    while len(NOTES) > KEEP_NOTES:
+        oldest = next(iter(NOTES))
+        for cache in (NOTES, IMAGES, TEXTS):
+            cache.pop(oldest, None)
+
+    return data | {
+        "images": [f"/img/{note_id}/{i}" for i in range(len(images))],
+        "saved": (LIBRARY / note_id / "note.json").exists(),
+    }
+
+
+async def read_xhs(link: str) -> dict:
+    results = await xhs.extract(link, download=False, check_record=False)
     data = next((r for r in results if r.get("作品ID")), None)
     if data is None:
         raise HTTPException(
             400,
-            "没能读取这条笔记。请确认贴进来的是小红书分享链接，并且这条笔记不用登录也能看到。",
+            "没能读取这条小红书笔记。请确认贴进来的是分享链接，并且这条笔记不用登录也能看到。",
         )
-    note_id = data["作品ID"]
     urls = data.get("下载地址") or []
     if isinstance(urls, str):
         urls = urls.split()
     # 视频笔记的"下载地址"是视频，不是图片；视频笔记只显示文字
     if data.get("作品类型") == "视频":
         urls = []
-
-    images = await asyncio.gather(*(download(u) for u in urls))
-    IMAGES[note_id] = images
-    while len(IMAGES) > KEEP_NOTES:
-        IMAGES.pop(next(iter(IMAGES)))
-
     # 小红书正文里的话题写成 "#变美小技巧[话题]#"，去掉 "[话题]#"，只留 "#变美小技巧"
     desc = re.sub(r"\[话题\]#", "", data.get("作品描述") or "")
     # "作品标签" 是用空格隔开的话题名；正文里已经带着这些话题时不再单独返回，免得重复
@@ -93,20 +156,53 @@ async def note(request: NoteRequest):
     if tags and all(f"#{t}" in desc for t in tags.split()):
         tags = ""
     return {
-        "id": note_id,
+        "id": f"xhs-{data['作品ID']}",
+        "source": "xhs",
+        "link": data.get("作品链接") or link,
         "title": data.get("作品标题") or "",
         "desc": desc,
         "tags": tags,
         "author": data.get("作者昵称") or "",
         "type": data.get("作品类型") or "",
-        "images": [f"/img/{note_id}/{i}" for i in range(len(images))],
+        "image_urls": urls,
     }
 
 
-async def download(url: str) -> tuple[bytes, str]:
-    response = await xhs.manager.download_client.get(
-        url, headers=xhs.manager.blank_headers
-    )
+async def read_zhihu(link: str) -> dict:
+    url_match = re.search(r"https?://[^\s，。】]+", link)
+    url = url_match.group(0) if url_match else link.strip()
+    if m := re.search(r"/answer/(\d+)", url):
+        note_id = f"zhihu-answer-{m.group(1)}"
+    elif m := re.search(r"zhuanlan\.zhihu\.com/p/(\d+)", url):
+        note_id = f"zhihu-article-{m.group(1)}"
+    else:
+        raise HTTPException(400, "只支持知乎的回答和专栏文章链接。")
+    if ZHIHU_FETCHER is None:
+        raise HTTPException(400, "知乎链接只能在菜单栏里的小窗口读取。")
+
+    result = await asyncio.wrap_future(ZHIHU_FETCHER(url))
+    if result["state"] == "login":
+        raise HTTPException(401, {"code": "zhihu_login", "message": "这条知乎内容要登录才能看。"})
+    if result["state"] != "ok":
+        raise HTTPException(400, result.get("message") or "没能读取这条知乎内容。")
+    return {
+        "id": note_id,
+        "source": "zhihu",
+        "link": url,
+        "title": result.get("title") or "",
+        "desc": result.get("text") or "",
+        "tags": "",
+        "author": result.get("author") or "",
+        "type": "回答" if "answer" in note_id else "文章",
+        "image_urls": result.get("images") or [],
+    }
+
+
+async def download(url: str, referer: str) -> tuple[bytes, str]:
+    headers = dict(xhs.manager.blank_headers)
+    if referer:
+        headers["referer"] = referer
+    response = await xhs.manager.download_client.get(url, headers=headers)
     response.raise_for_status()
     return response.content, response.headers.get("content-type", "image/png")
 
@@ -115,7 +211,7 @@ def get_image(note_id: str, index: int) -> tuple[bytes, str]:
     try:
         return IMAGES[note_id][index]
     except (KeyError, IndexError):
-        raise HTTPException(404, "这张图片已经不在内存里了，请重新读取这条笔记")
+        raise HTTPException(404, "这张图片已经不在内存里了，请重新读取这个帖子")
 
 
 @app.get("/img/{note_id}/{index}")
@@ -124,9 +220,73 @@ async def image(note_id: str, index: int):
     return Response(content, media_type=media_type)
 
 
+async def ocr_text(note_id: str, index: int) -> str:
+    """第 index 张图片识别过 → 直接返回 TEXTS 里存的文字；没识别过 → 识别，存进 TEXTS 再返回。"""
+    cached = TEXTS.setdefault(note_id, {})
+    if index not in cached:
+        content, _ = get_image(note_id, index)
+        text, engine = await asyncio.to_thread(read_text, content)
+        ENGINES_USED.append(engine)
+        cached[index] = text
+    return cached[index]
+
+
 @app.get("/api/ocr/{note_id}/{index}")
 async def ocr(note_id: str, index: int):
-    content, _ = get_image(note_id, index)
-    text, engine = await asyncio.to_thread(read_text, content)
-    ENGINES_USED.append(engine)
-    return {"text": text, "engine": engine}
+    return {"text": await ocr_text(note_id, index)}
+
+
+# ---------- 收藏 ----------
+
+EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+
+
+def library_dir(note_id: str) -> Path:
+    # 帖子 ID 只能是字母、数字和 -，防止 ../ 之类的路径跳出收藏文件夹
+    if not re.fullmatch(r"[A-Za-z0-9-]+", note_id):
+        raise HTTPException(400, "帖子 ID 不对")
+    return LIBRARY / note_id
+
+
+@app.post("/api/library/{note_id}")
+async def save(note_id: str):
+    if note_id not in NOTES:
+        raise HTTPException(404, "这个帖子已经不在内存里了，请重新读取后再收藏")
+    folder = library_dir(note_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    images = []
+    for i, (content, media_type) in enumerate(IMAGES[note_id]):
+        name = f"{i}.{EXTENSIONS.get(media_type.split(';')[0].strip(), 'png')}"
+        (folder / name).write_bytes(content)
+        images.append({"file": name, "text": await ocr_text(note_id, i)})
+    record = NOTES[note_id] | {"saved_at": time.strftime("%Y-%m-%d %H:%M"), "images": images}
+    (folder / "note.json").write_text(json.dumps(record, ensure_ascii=False, indent=2))
+    return {"saved": True}
+
+
+@app.delete("/api/library/{note_id}")
+async def unsave(note_id: str):
+    shutil.rmtree(library_dir(note_id), ignore_errors=True)
+    return {"saved": False}
+
+
+@app.get("/api/library")
+async def library():
+    notes = []
+    for path in LIBRARY.glob("*/note.json") if LIBRARY.exists() else []:
+        record = json.loads(path.read_text())
+        record["texts"] = [i["text"] for i in record["images"]]
+        record["images"] = [f"/lib/{record['id']}/{i['file']}" for i in record["images"]]
+        notes.append(record)
+    notes.sort(key=lambda r: r["saved_at"], reverse=True)
+    return notes
+
+
+@app.get("/lib/{note_id}/{name}")
+async def library_image(note_id: str, name: str):
+    if not re.fullmatch(r"\d+\.[a-z]+", name):
+        raise HTTPException(400, "文件名不对")
+    path = library_dir(note_id) / name
+    if not path.exists():
+        raise HTTPException(404, "这张图片不在收藏里")
+    return FileResponse(path)

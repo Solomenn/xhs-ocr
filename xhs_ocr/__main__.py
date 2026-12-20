@@ -2,7 +2,7 @@
 
 不加参数：启动菜单栏图标（只能在 Mac 上）。
 加 --server-only：只启动本机网页服务，用浏览器打开 http://127.0.0.1:5577 使用（调试用）。
-加 --selftest 链接 输出文件夹：GitHub Actions 里自动测试用，见 xhs_ocr/menubar.py 里的 SelfTest。
+加 --selftest 小红书链接 知乎专栏文章链接 输出文件夹：GitHub Actions 里自动测试用，见 xhs_ocr/menubar.py 里的 SelfTest。
 """
 
 import sys

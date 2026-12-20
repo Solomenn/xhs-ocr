@@ -1,0 +1,50 @@
+/* 菜单栏小窗口（index.html）和主界面（library.html）共用的样式 */
+:root {
+  --bg: #f6f6f4; --card: #fff; --ink: #1d1d1f; --muted: #86868b;
+  --line: #e5e5e2; --accent: #ff2442; --ok: #1a9f5a; --star: #f5a623;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161617; --card: #222224; --ink: #f2f2f2; --muted: #9a9aa0; --line: #343437; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+}
+input {
+  font: inherit; color: inherit; padding: 10px 14px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card); outline: none; min-width: 0;
+}
+input:focus { border-color: var(--accent); }
+button {
+  border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit;
+  width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none;
+}
+button:hover { background: var(--line); color: var(--ink); }
+button.done { color: var(--ok); }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.filled { fill: var(--star); stroke: var(--star); }
+.status { color: var(--muted); min-height: 24px; margin: 4px 2px 12px; }
+.status.error { color: var(--accent); }
+.status button.text-button { display: inline; width: auto; height: auto; padding: 2px 10px; margin-left: 6px; color: #fff; background: var(--accent); border-radius: 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin-bottom: 14px; position: relative; }
+.card > .tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; }
+h1 { font-size: 18px; line-height: 1.4; margin: 0 120px 4px 0; }
+.text { white-space: pre-wrap; word-break: break-word; user-select: text; margin-top: 8px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.row { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.row .text { margin-top: 0; padding-right: 36px; min-height: 2em; }
+.pic { position: relative; }
+.pic img { width: 100%; display: block; border-radius: 10px; background: var(--line); }
+.pic button { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.45); color: #fff; }
+.pic button.done { color: #7dffb3; }
+.spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%; animation: s .8s linear infinite; }
+@keyframes s { to { transform: rotate(360deg); } }
+/* 窄窗口（菜单栏小窗口）：图片在上、文字在下，复制文字的按钮放到文字下面，不压住图片右上角的按钮 */
+@media (max-width: 720px) {
+  .row { grid-template-columns: 1fr; gap: 10px; }
+  .row .text { padding-right: 0; }
+  .row > .tools { position: static; justify-content: flex-end; margin-top: -6px; }
+  .card { padding: 14px; }
+}

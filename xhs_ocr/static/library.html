@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>收藏</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { height: 100vh; display: grid; grid-template-columns: 300px 1fr; overflow: hidden; }
+  aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--card); }
+  aside header { display: flex; gap: 6px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
+  aside header input { flex: 1; padding: 7px 12px; border-radius: 10px; background: var(--bg); }
+  #list { overflow-y: auto; flex: 1; }
+  .item { padding: 11px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .item:hover { background: var(--bg); }
+  .item.active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .item .title { font-weight: 600; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .item .muted { font-size: 12px; margin-top: 2px; }
+  #detail { overflow-y: auto; padding: 18px 24px 60px; min-width: 0; }
+  .empty { color: var(--muted); padding: 40px 20px; text-align: center; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <input id="search" placeholder="搜索标题、正文、图片上的文字" autocomplete="off">
+  </header>
+  <div id="list"></div>
+</aside>
+<div id="detail"><div class="empty">还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。</div></div>
+<script src="/common.js"></script>
+<script>
+const list = document.getElementById("list");
+const detail = document.getElementById("detail");
+const search = document.getElementById("search");
+let notes = [];
+let current = null;  // 右边正在显示的帖子 ID
+
+// 登录知乎的按钮：只有在菜单栏程序里才有用
+if (native) search.after(button(ICON.person, "登录知乎", () => tell({ action: "zhihu-login" }), false));
+
+// 搜索：标题、作者、正文、每张图片上的文字里，只要有一处包含输入的字，就留在列表里
+function matches(note, query) {
+  if (!query) return true;
+  return [note.title, note.author, note.desc, note.tags, ...note.texts].join("\n").toLowerCase().includes(query.toLowerCase());
+}
+
+function drawList() {
+  const shown = notes.filter((n) => matches(n, search.value.trim()));
+  list.innerHTML = "";
+  if (shown.length === 0) {
+    list.innerHTML = `<div class="empty">${notes.length ? "没有找到" : "还没有收藏"}</div>`;
+    return;
+  }
+  for (const note of shown) {
+    const item = document.createElement("div");
+    item.className = "item" + (note.id === current ? " active" : "");
+    const title = document.createElement("div");
+    title.className = "title";
+    title.textContent = note.title || note.desc.slice(0, 40) || "（无标题）";
+    const meta = document.createElement("div");
+    meta.className = "muted";
+    meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at].filter(Boolean).join(" · ");
+    item.append(title, meta);
+    item.onclick = () => show(note.id);
+    list.append(item);
+  }
+}
+
+function show(id) {
+  current = id;
+  drawList();
+  const note = notes.find((n) => n.id === id);
+  if (!note) {
+    detail.innerHTML = notes.length
+      ? '<div class="empty">在左边选一个收藏。</div>'
+      : '<div class="empty">还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。</div>';
+    return;
+  }
+  const tools = [];
+  if (native) tools.push(button(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
+  tools.push(button(ICON.trash, "取消收藏", async () => {
+    await fetch(`/api/library/${note.id}`, { method: "DELETE" });
+    notes = notes.filter((n) => n.id !== note.id);
+    show(notes[0] && notes[0].id);
+  }, false));
+  renderNote(detail, note, tools);
+  detail.scrollTop = 0;
+}
+
+async function load() {
+  notes = await (await fetch("/api/library")).json();
+  show(notes.some((n) => n.id === current) ? current : notes[0] && notes[0].id);
+  window.__libraryCount = notes.length;  // GitHub Actions 自动测试读它
+}
+
+search.oninput = drawList;
+// 主界面每次打开时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
+window.reloadLibrary = load;
+load();
+</script>
+</body>
+</html>

@@ -6,6 +6,10 @@ on:
       link:
         description: 用来测试的小红书笔记链接（不用登录也能看到的图文笔记）
         required: true
+      zhihu_link:
+        description: 用来测试的知乎专栏文章链接（不用登录也能看到）
+        required: true
+        default: https://zhuanlan.zhihu.com/p/28852607
 
 permissions:
   contents: write
@@ -26,14 +30,15 @@ jobs:
       - name: 安装依赖
         run: uv sync
 
-      # 启动菜单栏图标，自动把链接放进剪贴板、打开小窗口、等识别完、点复制按钮检查剪贴板、截屏
+      # 启动菜单栏程序，按 xhs_ocr/menubar.py 里 SelfTest 写的顺序测小红书、收藏、主界面、知乎，每步截屏
       - name: 跑整条流程
-        timeout-minutes: 8
+        timeout-minutes: 15
         env:
           LINK: ${{ inputs.link }}
+          ZHIHU_LINK: ${{ inputs.zhihu_link }}
           # 仓库 Settings → Secrets 里存了 DEEPSEEK_API_KEY 时用 DeepSeek 识别，没存时用 macOS 自带的文字识别
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-        run: uv run python -m xhs_ocr --selftest "$LINK" ci-output
+        run: uv run python -m xhs_ocr --selftest "$LINK" "$ZHIHU_LINK" ci-output
 
       # 截图和结果推到 ci-output 分支（每次覆盖），不碰 main
       - name: 推送截图和结果

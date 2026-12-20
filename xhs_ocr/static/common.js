@@ -1,0 +1,132 @@
+// 菜单栏小窗口（index.html）和主界面（library.html）共用的代码：图标、按钮、复制、把一个帖子画成卡片。
+
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+  all: '<svg viewBox="0 0 24 24"><path d="M8 4h8M6 8h12"/><rect x="4" y="12" width="16" height="8" rx="2"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>',
+  ok: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
+  starFilled: '<svg viewBox="0 0 24 24" class="filled"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
+  books: '<svg viewBox="0 0 24 24"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="M16.5 5.5l3.8 1-3.5 13-3.8-1z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+};
+
+// 在菜单栏程序的窗口里打开时，xhs_ocr/menubar.py 提供了 webkit.messageHandlers.app：
+// 复制、打开主界面、登录知乎、在浏览器里打开原帖，都交给它做。
+// 在浏览器里打开时没有它，复制用浏览器自己的剪贴板接口，其余的按钮不显示。
+const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app;
+
+function tell(message) {
+  if (native) native.postMessage(message);
+}
+
+async function copyText(text) {
+  if (native) return tell({ action: "copy-text", text });
+  await navigator.clipboard.writeText(text);
+}
+
+async function copyImage(img) {
+  if (native) return tell({ action: "copy-image", src: img.getAttribute("src") });
+  // 浏览器的剪贴板只收 PNG：先把图片画到画布上，再从画布导出 PNG
+  const png = new Promise((resolve, reject) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("图片转换失败"))), "image/png");
+  });
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
+// 一个只有图标的按钮。点了以后 onClick 正常结束 → 图标变成对勾 1.2 秒（flash 为 false 时不变）
+function button(icon, title, onClick, flash = true) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.title = title;
+  b.innerHTML = icon;
+  b.onclick = async () => {
+    try {
+      await onClick(b);
+      if (!flash) return;
+      b.innerHTML = ICON.ok;
+      b.classList.add("done");
+      setTimeout(() => { b.innerHTML = icon; b.classList.remove("done"); }, 1200);
+    } catch (e) {
+      if (window.setStatus) window.setStatus("出错了：" + e.message, true);
+    }
+  };
+  return b;
+}
+
+const SOURCE_NAME = { xhs: "小红书", zhihu: "知乎" };
+
+// 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
+// note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
+// note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。
+// tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）。
+// 返回 { texts, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；done 在所有图片都识别完时结束。
+function renderNote(root, note, tools = []) {
+  root.innerHTML = "";
+  const body = [note.title, note.desc, note.tags].filter(Boolean).join("\n\n");
+  const texts = [body];
+  const allText = () => texts.filter((t) => t && t.trim()).join("\n\n");
+
+  const card = document.createElement("div");
+  card.className = "card";
+  const toolbar = document.createElement("div");
+  toolbar.className = "tools";
+  toolbar.append(
+    ...tools,
+    button(ICON.all, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
+    button(ICON.copy, "复制正文", () => copyText(body)),
+  );
+  const h1 = document.createElement("h1");
+  h1.textContent = note.title || "（无标题）";
+  const meta = document.createElement("div");
+  meta.className = "muted small";
+  meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at && "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
+  const desc = document.createElement("div");
+  desc.className = "text";
+  desc.textContent = [note.desc, note.tags].filter(Boolean).join("\n\n");
+  card.append(toolbar, h1, meta, desc);
+  root.append(card);
+
+  const jobs = note.images.map((src, i) => {
+    const row = document.createElement("div");
+    row.className = "card row";
+    const pic = document.createElement("div");
+    pic.className = "pic";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = `第 ${i + 1} 张图片`;
+    pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
+    const text = document.createElement("div");
+    text.className = "text";
+    const rowTools = document.createElement("div");
+    rowTools.className = "tools";
+    row.append(pic, text, rowTools);
+    root.append(row);
+
+    const show = (t) => {
+      texts[i + 1] = t || "";
+      if (t) {
+        text.textContent = t;
+        rowTools.append(button(ICON.copy, "复制这张图上的文字", () => copyText(t)));
+      } else {
+        text.innerHTML = '<span class="muted">这张图上没有识别出文字</span>';
+      }
+    };
+    if (note.texts) {
+      show(note.texts[i]);
+      return Promise.resolve();
+    }
+    text.innerHTML = '<div class="spin"></div>';
+    return fetch(`/api/ocr/${note.id}/${i}`)
+      .then((r) => r.json())
+      .then((d) => show(d.text))
+      .catch(() => { text.innerHTML = '<span class="muted">识别失败</span>'; });
+  });
+  return { texts, allText, done: Promise.all(jobs) };
+}

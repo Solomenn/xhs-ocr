@@ -3,133 +3,67 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小红书图文提取</title>
+<title>小红书 / 知乎图文提取</title>
+<link rel="stylesheet" href="/common.css">
 <style>
-  :root {
-    --bg: #f6f6f4; --card: #fff; --ink: #1d1d1f; --muted: #86868b;
-    --line: #e5e5e2; --accent: #ff2442; --ok: #1a9f5a;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #161617; --card: #222224; --ink: #f2f2f2; --muted: #9a9aa0; --line: #343437; }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  }
-  main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 80px; }
-  form { display: flex; gap: 10px; position: sticky; top: 0; padding: 12px 0; background: var(--bg); z-index: 2; }
-  input {
-    flex: 1; font: inherit; color: inherit; padding: 12px 16px; border-radius: 12px;
-    border: 1px solid var(--line); background: var(--card); outline: none;
-  }
-  input:focus { border-color: var(--accent); }
-  button {
-    border: 0; background: none; color: var(--muted); cursor: pointer;
-    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none;
-  }
-  button:hover { background: var(--line); color: var(--ink); }
-  button.go { width: 48px; height: auto; background: var(--accent); color: #fff; border-radius: 12px; }
-  button.go:hover { filter: brightness(1.08); background: var(--accent); }
-  button.done { color: var(--ok); }
-  svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  #status { color: var(--muted); min-height: 24px; margin: 4px 2px 12px; }
-  #status.error { color: var(--accent); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; position: relative; }
-  .card > .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; }
-  h1 { font-size: 19px; margin: 0 44px 8px 0; }
-  .text { white-space: pre-wrap; word-break: break-word; user-select: text; }
-  .muted { color: var(--muted); }
-  .row { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 20px; align-items: start; }
-  .pic { position: relative; }
-  .pic img { width: 100%; display: block; border-radius: 10px; background: var(--line); }
-  .pic button { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.45); color: #fff; }
-  .pic button.done { color: #7dffb3; }
-  .row .text { padding-right: 40px; min-height: 2em; }
-  .spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%; animation: s .8s linear infinite; }
-  @keyframes s { to { transform: rotate(360deg); } }
-  @media (max-width: 720px) {
-    main { padding: 4px 12px 40px; }
-    .row { grid-template-columns: 1fr; gap: 12px; }
-    .row .text { padding-right: 0; }
-    .row > .tools { position: static; justify-content: flex-end; margin-top: -8px; }
-    .card { padding: 14px; }
-  }
+  main { max-width: 1080px; margin: 0 auto; padding: 4px 12px 40px; }
+  form { display: flex; gap: 8px; align-items: center; position: sticky; top: 0; padding: 10px 0; background: var(--bg); z-index: 2; }
+  form input { flex: 1; }
+  button.go { width: 44px; height: 42px; background: var(--accent); color: #fff; border-radius: 12px; }
+  button.go:hover { filter: brightness(1.08); background: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
 <main>
   <form id="form">
-    <input id="link" placeholder="贴入小红书链接或分享文字" autocomplete="off" autofocus>
-    <button class="go" title="提取">
-      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-    </button>
+    <input id="link" placeholder="贴入小红书或知乎链接" autocomplete="off" autofocus>
+    <button class="go" title="提取"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   </form>
-  <div id="status"></div>
+  <div id="status" class="status"></div>
   <div id="result"></div>
 </main>
-
+<script src="/common.js"></script>
 <script>
-const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
-const ICON_ALL = '<svg viewBox="0 0 24 24"><path d="M8 4h8M6 8h12"/><rect x="4" y="12" width="16" height="8" rx="2"/></svg>';
-const ICON_IMG = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>';
-const ICON_OK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+const form = document.getElementById("form");
+const input = document.getElementById("link");
+const statusEl = document.getElementById("status");
+const result = document.getElementById("result");
 
-const $ = (id) => document.getElementById(id);
-const form = $("form"), input = $("link"), statusEl = $("status"), result = $("result");
+// 打开主界面的按钮：只有在菜单栏程序里才有用
+if (native) form.append(button(ICON.books, "打开主界面（收藏）", () => tell({ action: "open-library" }), false));
 
-// 每读一条新笔记 run 加一；旧笔记的识别结果晚到时，用它判断要不要丢掉
-let run = 0;
-// texts[0] 是正文，texts[i + 1] 是第 i 张图片识别出的文字，"复制全部文字" 按这个顺序拼起来
-let texts = [];
+// window.__state：GitHub Actions 自动测试读它判断进行到哪了
+//   idle → loading（正在读取或识别） → done（全部识别完） / error（出错） / login（知乎要登录）
+window.__state = "idle";
+let run = 0;  // 每读一个新帖子加一；旧帖子的结果晚到时，用它判断要不要丢掉
 
-function setStatus(msg, error = false) {
+window.setStatus = (msg, error = false) => {
   statusEl.textContent = msg;
-  statusEl.className = error ? "error" : "";
-}
+  statusEl.className = "status" + (error ? " error" : "");
+};
 
-function button(icon, title, onClick) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.title = title;
-  b.innerHTML = icon;
-  b.onclick = async () => {
-    try {
-      await onClick();
-      b.innerHTML = ICON_OK;
-      b.classList.add("done");
-      setTimeout(() => { b.innerHTML = icon; b.classList.remove("done"); }, 1200);
-    } catch (e) {
-      setStatus("复制失败：" + e.message, true);
-    }
-  };
+function starButton(note) {
+  const b = button(note.saved ? ICON.starFilled : ICON.star, note.saved ? "取消收藏" : "收藏", async () => {
+    const res = await fetch(`/api/library/${note.id}`, { method: note.saved ? "DELETE" : "POST" });
+    if (!res.ok) throw new Error((await res.json()).detail || "收藏失败");
+    note.saved = !note.saved;
+    b.innerHTML = note.saved ? ICON.starFilled : ICON.star;
+    b.title = note.saved ? "取消收藏" : "收藏";
+  }, false);
   return b;
 }
 
-// 在菜单栏的小窗口里打开时，xhs_ocr/menubar.py 提供了 webkit.messageHandlers.copy，复制交给它写进系统剪贴板；
-// 在浏览器里打开时没有它，用浏览器自己的剪贴板接口
-const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.copy;
-
-async function copyText(text) {
-  if (native) return native.postMessage({ text });
-  await navigator.clipboard.writeText(text);
-}
-
-async function copyImage(img) {
-  if (native) return native.postMessage({ image: img.getAttribute("src") });
-  // 浏览器的剪贴板只收 PNG：先把图片画到画布上，再从画布导出 PNG
-  const png = new Promise((resolve, reject) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    canvas.getContext("2d").drawImage(img, 0, 0);
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("图片转换失败")), "image/png");
-  });
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-}
-
-function allText() {
-  return texts.filter((t) => t && t.trim()).join("\n\n");
+// 知乎要登录时，在状态那一行后面放一个"登录知乎"按钮，点了打开登录窗口
+function showLogin(message) {
+  window.__state = "login";
+  setStatus(message, true);
+  if (!native) return;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "text-button";
+  b.textContent = "登录知乎";
+  b.onclick = () => tell({ action: "zhihu-login" });
+  statusEl.append(b);
 }
 
 async function extract() {
@@ -137,8 +71,8 @@ async function extract() {
   if (!link) return;
   const myRun = ++run;
   result.innerHTML = "";
-  texts = [];
-  setStatus("正在读取笔记…");
+  window.__state = "loading";
+  setStatus(/zhihu\.com/.test(link) ? "正在打开知乎页面…" : "正在读取笔记…");
 
   let note;
   try {
@@ -148,89 +82,43 @@ async function extract() {
       body: JSON.stringify({ link }),
     });
     note = await res.json();
-    if (!res.ok) throw new Error(note.detail || "读取失败");
+    if (!res.ok) {
+      const detail = note.detail || "读取失败";
+      if (detail.code === "zhihu_login") {
+        if (myRun === run) showLogin(detail.message);
+        return;
+      }
+      throw new Error(typeof detail === "string" ? detail : "读取失败");
+    }
   } catch (e) {
-    if (myRun === run) setStatus(e.message, true);
+    if (myRun === run) { window.__state = "error"; setStatus(e.message, true); }
     return;
   }
   if (myRun !== run) return;
 
-  // 正文卡片：标题、正文、标签
-  const body = [note.title, note.desc, note.tags].filter(Boolean).join("\n\n");
-  texts[0] = body;
-  const card = document.createElement("div");
-  card.className = "card";
-  const tools = document.createElement("div");
-  tools.className = "tools";
-  tools.append(
-    button(ICON_ALL, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
-    button(ICON_COPY, "复制正文", () => copyText(body)),
-  );
-  const h1 = document.createElement("h1");
-  h1.textContent = note.title || "（无标题）";
-  const desc = document.createElement("div");
-  desc.className = "text";
-  desc.textContent = [note.desc, note.tags].filter(Boolean).join("\n\n");
-  card.append(tools, h1, desc);
-  result.append(card);
-
+  const view = renderNote(result, note, [starButton(note)]);
+  window.allText = view.allText;
   if (note.images.length === 0) {
-    setStatus(note.type === "视频" ? "这是视频笔记，只有正文。" : "这条笔记没有图片。");
+    window.__state = "done";
+    setStatus(note.type === "视频" ? "这是视频笔记，只有正文。" : "这个帖子没有图片。");
     return;
   }
   setStatus(`共 ${note.images.length} 张图片，正在识别文字…`);
-
-  // 每张图片一行：左边图片，右边识别出的文字
-  let finished = 0;
-  note.images.forEach((src, i) => {
-    const row = document.createElement("div");
-    row.className = "card row";
-
-    const pic = document.createElement("div");
-    pic.className = "pic";
-    const img = document.createElement("img");
-    img.src = src;
-    img.alt = `第 ${i + 1} 张图片`;
-    pic.append(img, button(ICON_IMG, "复制图片", () => copyImage(img)));
-
-    const right = document.createElement("div");
-    const text = document.createElement("div");
-    text.className = "text";
-    text.innerHTML = '<div class="spin"></div>';
-    const tools = document.createElement("div");
-    tools.className = "tools";
-    right.append(text);
-    row.append(pic, right, tools);
-    result.append(row);
-
-    fetch(`/api/ocr/${note.id}/${i}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (myRun !== run) return;
-        texts[i + 1] = d.text || "";
-        if (d.text) {
-          text.textContent = d.text;
-          tools.append(button(ICON_COPY, "复制这张图上的文字", () => copyText(d.text)));
-        } else {
-          text.innerHTML = '<span class="muted">这张图上没有识别出文字</span>';
-        }
-      })
-      .catch(() => {
-        if (myRun === run) text.innerHTML = '<span class="muted">识别失败</span>';
-      })
-      .finally(() => {
-        if (myRun === run && ++finished === note.images.length) setStatus(`共 ${note.images.length} 张图片，文字已识别完。`);
-      });
-  });
+  await view.done;
+  if (myRun !== run) return;
+  window.__state = "done";
+  setStatus(`共 ${note.images.length} 张图片，文字已识别完。`);
 }
 
 form.onsubmit = (e) => { e.preventDefault(); extract(); };
-// 菜单栏小窗口打开时，如果剪贴板里是一条新的小红书链接，xhs_ocr/menubar.py 调用这个函数
-window.fromClipboard = (text) => { input.value = text; extract(); };
 // 往空输入框里粘贴时直接开始提取，不用再按回车
 input.addEventListener("paste", () => {
   if (input.value.trim() === "") setTimeout(extract, 0);
 });
+// 小窗口打开时，如果剪贴板里是一条新的小红书或知乎链接，xhs_ocr/menubar.py 调用这个函数
+window.fromClipboard = (text) => { input.value = text; extract(); };
+// 在登录窗口里登录知乎成功后，xhs_ocr/menubar.py 调用这个函数，重新读取刚才那个链接
+window.zhihuLoggedIn = () => { if (window.__state === "login") extract(); };
 </script>
 </body>
 </html>
