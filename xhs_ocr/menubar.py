@@ -504,6 +504,8 @@ class SelfTest:
         yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click()")
         yield from self.sleep(3)
         R["收藏文件夹"] = sorted(p.name for p in server.LIBRARY.iterdir()) if server.LIBRARY.exists() else []
+        for path in server.LIBRARY.glob("xhs-*/note.json"):
+            R["收藏里每张图片识别出的字数"] = [len(i["text"]) for i in json.loads(path.read_text())["images"]]
         yield from self.popover_top()
         self.screenshot("1-小红书-小窗口.png")
 
@@ -531,6 +533,7 @@ class SelfTest:
             and len(R.get("复制全部文字", "")) > 10
             and any("tiff" in t or "png" in t for t in R.get("复制图片后剪贴板里的类型", []))
             and any(name.startswith("xhs-") for name in R.get("收藏文件夹", []))
+            and all(R.get("收藏里每张图片识别出的字数", [0]))
             and (R.get("主界面里的收藏数") or 0) >= 1
             and R.get("知乎") == "done"
             and len(R.get("知乎全部文字的前 300 字", "")) > 50
@@ -554,6 +557,9 @@ def main():
     application.setMainMenu_(main_menu())
     app = App()
     if "--selftest" in sys.argv:
+        import logging
+
+        logging.basicConfig(level=logging.INFO)  # 自动测试时把 DeepSeek 的原始返回也打印出来
         i = sys.argv.index("--selftest")
         SelfTest(app, sys.argv[i + 1], sys.argv[i + 2], sys.argv[i + 3]).start()
     AppHelper.runEventLoop()

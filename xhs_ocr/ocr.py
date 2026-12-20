@@ -6,6 +6,7 @@ read_text(图片的字节) 返回 (这张图上识别出的文字, 用的是哪�
   （POST https://api.deepseek.com/v1/tools/ocr，每 1000 张 1.5 元）
 没存 key，或者 DeepSeek 返回出错 → 用 macOS 自带的文字识别，在本机完成
   （和"照片"里长按选中图上文字是同一套）
+DeepSeek 返回的文字是空的 → 也用 macOS 自带的文字识别再认一次
 
 API key 存在钥匙串里，服务名是 xhs-ocr-deepseek，存法见 README。
 每次识别都重新读一次钥匙串，所以存进 key 以后不用重启。
@@ -49,7 +50,10 @@ def deepseek_key() -> str:
 def read_text(image_bytes: bytes) -> tuple[str, str]:
     if key := deepseek_key():
         try:
-            return read_text_deepseek(image_bytes, key), "deepseek"
+            text = read_text_deepseek(image_bytes, key)
+            if text:
+                return text, "deepseek"
+            logging.warning("DeepSeek 返回的文字是空的，改用 macOS 自带的文字识别再认一次")
         except Exception as error:
             logging.warning("DeepSeek 识别失败，改用 macOS 自带的文字识别：%s", error)
     with LOCAL_LOCK:
@@ -78,6 +82,7 @@ def read_text_deepseek(image_bytes: bytes, key: str) -> str:
     if response.status_code != 200 or "error" in body:
         raise RuntimeError(f"HTTP {response.status_code}：{body.get('error', body)}")
     text = "\n".join(page["text"] for page in body["pages"])
+    logging.info("DeepSeek 原始返回的前 200 字：%r", text[:200])
     # 逐页识别的结果里可能带着 <｜ref｜>、<｜box｜> 这样的标记和 [[x1, y1, x2, y2]] 这样的坐标，去掉
     text = re.sub(r"<｜[^｜]*｜>", "", text)
     text = re.sub(r"\[\[[\d.,\s]+\]\]", "", text)
