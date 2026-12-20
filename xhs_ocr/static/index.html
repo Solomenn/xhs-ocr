@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小红书图文提取</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #fff; --ink: #1d1d1f; --muted: #86868b;
+    --line: #e5e5e2; --accent: #ff2442; --ok: #1a9f5a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161617; --card: #222224; --ink: #f2f2f2; --muted: #9a9aa0; --line: #343437; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 80px; }
+  form { display: flex; gap: 10px; position: sticky; top: 0; padding: 12px 0; background: var(--bg); z-index: 2; }
+  input {
+    flex: 1; font: inherit; color: inherit; padding: 12px 16px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--card); outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    border: 0; background: none; color: var(--muted); cursor: pointer;
+    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none;
+  }
+  button:hover { background: var(--line); color: var(--ink); }
+  button.go { width: 48px; height: auto; background: var(--accent); color: #fff; border-radius: 12px; }
+  button.go:hover { filter: brightness(1.08); background: var(--accent); }
+  button.done { color: var(--ok); }
+  svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #status { color: var(--muted); min-height: 24px; margin: 4px 2px 12px; }
+  #status.error { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; position: relative; }
+  .card > .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; }
+  h1 { font-size: 19px; margin: 0 44px 8px 0; }
+  .text { white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .muted { color: var(--muted); }
+  .row { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .pic { position: relative; }
+  .pic img { width: 100%; display: block; border-radius: 10px; background: var(--line); }
+  .pic button { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.45); color: #fff; }
+  .pic button.done { color: #7dffb3; }
+  .row .text { padding-right: 40px; min-height: 2em; }
+  .spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%; animation: s .8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  @media (max-width: 720px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <form id="form">
+    <input id="link" placeholder="贴入小红书链接或分享文字" autocomplete="off" autofocus>
+    <button class="go" title="提取">
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+  </form>
+  <div id="status"></div>
+  <div id="result"></div>
+</main>
+
+<script>
+const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+const ICON_ALL = '<svg viewBox="0 0 24 24"><path d="M8 4h8M6 8h12"/><rect x="4" y="12" width="16" height="8" rx="2"/></svg>';
+const ICON_IMG = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>';
+const ICON_OK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+
+const $ = (id) => document.getElementById(id);
+const form = $("form"), input = $("link"), statusEl = $("status"), result = $("result");
+
+// 每读一条新笔记 run 加一；旧笔记的识别结果晚到时，用它判断要不要丢掉
+let run = 0;
+// texts[0] 是正文，texts[i + 1] 是第 i 张图片识别出的文字，"复制全部文字" 按这个顺序拼起来
+let texts = [];
+
+function setStatus(msg, error = false) {
+  statusEl.textContent = msg;
+  statusEl.className = error ? "error" : "";
+}
+
+function button(icon, title, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.title = title;
+  b.innerHTML = icon;
+  b.onclick = async () => {
+    try {
+      await onClick();
+      b.innerHTML = ICON_OK;
+      b.classList.add("done");
+      setTimeout(() => { b.innerHTML = icon; b.classList.remove("done"); }, 1200);
+    } catch (e) {
+      setStatus("复制失败：" + e.message, true);
+    }
+  };
+  return b;
+}
+
+const copyText = (text) => navigator.clipboard.writeText(text);
+
+// 剪贴板只收 PNG：先把图片画到画布上，再从画布导出 PNG
+async function copyImage(img) {
+  const png = new Promise((resolve, reject) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("图片转换失败")), "image/png");
+  });
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
+function allText() {
+  return texts.filter((t) => t && t.trim()).join("\n\n");
+}
+
+async function extract() {
+  const link = input.value.trim();
+  if (!link) return;
+  const myRun = ++run;
+  result.innerHTML = "";
+  texts = [];
+  setStatus("正在读取笔记…");
+
+  let note;
+  try {
+    const res = await fetch("/api/note", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ link }),
+    });
+    note = await res.json();
+    if (!res.ok) throw new Error(note.detail || "读取失败");
+  } catch (e) {
+    if (myRun === run) setStatus(e.message, true);
+    return;
+  }
+  if (myRun !== run) return;
+
+  // 正文卡片：标题、正文、标签
+  const body = [note.title, note.desc, note.tags].filter(Boolean).join("\n\n");
+  texts[0] = body;
+  const card = document.createElement("div");
+  card.className = "card";
+  const tools = document.createElement("div");
+  tools.className = "tools";
+  tools.append(
+    button(ICON_ALL, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
+    button(ICON_COPY, "复制正文", () => copyText(body)),
+  );
+  const h1 = document.createElement("h1");
+  h1.textContent = note.title || "（无标题）";
+  const desc = document.createElement("div");
+  desc.className = "text";
+  desc.textContent = [note.desc, note.tags].filter(Boolean).join("\n\n");
+  card.append(tools, h1, desc);
+  result.append(card);
+
+  if (note.images.length === 0) {
+    setStatus(note.type === "视频" ? "这是视频笔记，只有正文。" : "这条笔记没有图片。");
+    return;
+  }
+  setStatus(`共 ${note.images.length} 张图片，正在识别文字…`);
+
+  // 每张图片一行：左边图片，右边识别出的文字
+  let finished = 0;
+  note.images.forEach((src, i) => {
+    const row = document.createElement("div");
+    row.className = "card row";
+
+    const pic = document.createElement("div");
+    pic.className = "pic";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = `第 ${i + 1} 张图片`;
+    pic.append(img, button(ICON_IMG, "复制图片", () => copyImage(img)));
+
+    const right = document.createElement("div");
+    const text = document.createElement("div");
+    text.className = "text";
+    text.innerHTML = '<div class="spin"></div>';
+    const tools = document.createElement("div");
+    tools.className = "tools";
+    right.append(text);
+    row.append(pic, right, tools);
+    result.append(row);
+
+    fetch(`/api/ocr/${note.id}/${i}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (myRun !== run) return;
+        texts[i + 1] = d.text || "";
+        if (d.text) {
+          text.textContent = d.text;
+          tools.append(button(ICON_COPY, "复制这张图上的文字", () => copyText(d.text)));
+        } else {
+          text.innerHTML = '<span class="muted">这张图上没有识别出文字</span>';
+        }
+      })
+      .catch(() => {
+        if (myRun === run) text.innerHTML = '<span class="muted">识别失败</span>';
+      })
+      .finally(() => {
+        if (myRun === run && ++finished === note.images.length) setStatus(`共 ${note.images.length} 张图片，文字已识别完。`);
+      });
+  });
+}
+
+form.onsubmit = (e) => { e.preventDefault(); extract(); };
+// 往空输入框里粘贴时直接开始提取，不用再按回车
+input.addEventListener("paste", () => {
+  if (input.value.trim() === "") setTimeout(extract, 0);
+});
+</script>
+</body>
+</html>
