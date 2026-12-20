@@ -41,9 +41,10 @@ jobs:
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           XHS_OCR_LIBRARY: ${{ runner.temp }}/library
+          XHS_OCR_PASSWORD: test-password-123
         run: |
           nohup uv run python -m xhs_ocr --server-only > server.log 2>&1 &
-          for i in $(seq 1 60); do curl -s http://127.0.0.1:5577/ > /dev/null && break; sleep 1; done
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:5577/login > /dev/null && break; sleep 1; done
 
       - name: 跑整条流程，截 iPhone 尺寸的图
         timeout-minutes: 15
@@ -51,6 +52,7 @@ jobs:
           LINK: ${{ inputs.link }}
           ZHIHU_LINK: ${{ inputs.zhihu_link }}
           ZHIHU_ANSWER_LINK: ${{ inputs.zhihu_answer_link }}
+          XHS_OCR_PASSWORD: test-password-123
         run: uv run python tests/server_e2e.py "$LINK" "$ZHIHU_LINK" "$ZHIHU_ANSWER_LINK" ci-output
 
       # 截图和结果推到 ci-output 分支（每次覆盖），不碰 main

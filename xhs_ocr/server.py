@@ -16,6 +16,10 @@ DELETE /api/library/{id}   取消收藏，删掉这个文件夹
 GET    /api/library        返回所有收藏，最新收藏的在前
 GET    /lib/{id}/{文件名}  返回收藏里的一张图片
 
+密码（只在设置了环境变量 XHS_OCR_PASSWORD 时起作用，见下面的 require_login）
+GET    /login              输密码的页面
+POST   /login              检查密码，对了就发一个保存一年的登录 cookie
+
 服务器上登录知乎（Mac 上没有这几个地址）
 GET    /zhihu/login        扫码登录页面
 GET    /zhihu/login.png    知乎登录页的截图，里面有二维码
@@ -25,18 +29,21 @@ GET    /zhihu/status       登录了没有
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
 import re
 import shutil
 import sys
 import time
+import urllib.parse
 from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -94,6 +101,59 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+# ---------- 密码 ----------
+# 服务器上用域名公开访问时，设置环境变量 XHS_OCR_PASSWORD，所有页面都要先登录：
+#   没设置密码（Mac 上） → 不用登录，照常执行
+#   设置了密码，请求带着正确的登录 cookie → 照常执行
+#   设置了密码，没有登录 cookie：
+#     打开的是网页 → 跳到 /login?next=原来的地址，输对密码后跳回原来的地址
+#     调用的是 /api/、/img/、/lib/、/zhihu/ 这些地址 → 返回 401
+# 例子：iPhone 快捷指令打开 /?link=https%3A%2F%2Fxhslink.com%2Fabc → 跳到 /login?next=/?link=... → 输密码 → 回到 /?link=... 开始提取
+# 登录 cookie 保存一年，iPhone 上输一次密码，之后一年内不用再输。
+PASSWORD = os.environ.get("XHS_OCR_PASSWORD", "")
+LOGIN_COOKIE = "xhs_ocr_login"
+OPEN_PATHS = {"/login", "/icon.png", "/manifest.json", "/common.css"}  # 不登录也能打开的地址
+
+
+def login_token() -> str:
+    """登录 cookie 的值：用密码算出来的一串字符；改了密码，旧的 cookie 就失效。"""
+    return hmac.new(PASSWORD.encode(), b"xhs-ocr-login", hashlib.sha256).hexdigest()
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    if (
+        not PASSWORD
+        or request.url.path in OPEN_PATHS
+        or hmac.compare_digest(request.cookies.get(LOGIN_COOKIE, ""), login_token())
+    ):
+        return await call_next(request)
+    if request.url.path.startswith(("/api/", "/img/", "/lib/", "/zhihu/login.png", "/zhihu/status")):
+        return JSONResponse({"detail": "请先登录"}, status_code=401)
+    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse("/login?next=" + urllib.parse.quote(target, safe=""), status_code=303)
+
+
+@app.get("/login")
+async def login_page():
+    return FileResponse(STATIC / "login.html")
+
+
+@app.post("/login")
+async def login(request: Request):
+    form = urllib.parse.parse_qs((await request.body()).decode())
+    password = form.get("password", [""])[0]
+    target = form.get("next", ["/"])[0]
+    if not target.startswith("/") or target.startswith("//"):  # 只允许跳回本站的地址
+        target = "/"
+    if not hmac.compare_digest(password, PASSWORD):
+        await asyncio.sleep(1)  # 输错密码时等一秒，防止别人连续猜
+        return RedirectResponse("/login?error=1&next=" + urllib.parse.quote(target, safe=""), status_code=303)
+    response = RedirectResponse(target, status_code=303)
+    response.set_cookie(LOGIN_COOKIE, login_token(), max_age=365 * 24 * 3600, httponly=True, samesite="lax")
+    return response
 
 
 class NoteRequest(BaseModel):

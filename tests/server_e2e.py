@@ -7,11 +7,14 @@
 5. 用 iPhone 的屏幕尺寸（390×844，WebKit，就是 Safari 用的网页引擎）打开页面截图：
    提取页（用 /?link= 打开，和快捷指令一样）、主界面、主界面的 ☰ 目录、扫码登录页
 
+服务设置了密码（环境变量 XHS_OCR_PASSWORD）：先检查没登录时被拦住，再登录，后面的请求都带着登录 cookie。
 运行前要先启动服务。运行：uv run python tests/server_e2e.py 小红书链接 知乎专栏文章链接 知乎回答链接 输出文件夹
 结果写进 输出文件夹/server_e2e.json，全部通过时退出码是 0。
 """
 
+import http.cookiejar
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -24,16 +27,34 @@ xhs_link, article_link, answer_link, out = sys.argv[1:5]
 out = Path(out)
 out.mkdir(parents=True, exist_ok=True)
 R = {}
+PASSWORD = os.environ["XHS_OCR_PASSWORD"]
+# 带 cookie 的 opener：登录后服务器发的登录 cookie 存在 jar 里，后面每个请求自动带上
+jar = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
 
 def call(method, path, body=None, timeout=300):
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             return response.status, json.load(response)
     except urllib.error.HTTPError as error:
         return error.code, json.load(error)
+
+
+def login(password):
+    """POST /login，返回登录后跳到的地址（密码错时会跳回 /login?error=1...）。"""
+    data = urllib.parse.urlencode({"password": password, "next": "/library.html"}).encode()
+    with opener.open(urllib.request.Request(BASE + "/login", data=data, method="POST")) as response:
+        return response.url
+
+
+# 0. 密码
+R["没登录时调用 /api/library"] = call("GET", "/api/library")[0]
+R["输错密码后跳到"] = login("wrong-password").replace(BASE, "")
+R["输对密码后跳到"] = login(PASSWORD).replace(BASE, "")
+R["登录后调用 /api/library"] = call("GET", "/api/library")[0]
 
 
 def read_and_save(name, link):
@@ -70,7 +91,13 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
+    # 和快捷指令一样用 /?link= 打开：没登录 → 先到输密码的页面，输对后回到 /?link= 开始提取
     page.goto(BASE + "/?link=" + urllib.parse.quote(xhs_link, safe=""))
+    R["iPhone 打开 /?link= 后先到"] = page.url.replace(BASE, "").split("?")[0]
+    page.screenshot(path=out / "iphone-0-输密码.png")
+    page.fill("input[name=password]", PASSWORD)
+    page.click("button.go")
+    page.wait_for_url("**/?link=*")
     time.sleep(1.5)
     page.screenshot(path=out / "iphone-1-提取中.png")
     page.wait_for_function("window.__state === 'done' || window.__state === 'error'", timeout=300_000)
@@ -95,7 +122,12 @@ with sync_playwright() as p:
     browser.close()
 
 ok = (
-    R["小红书"].get("图片数", 0) > 0
+    R["没登录时调用 /api/library"] == 401
+    and R["输错密码后跳到"].startswith("/login?error=1")
+    and R["输对密码后跳到"] == "/library.html"
+    and R["登录后调用 /api/library"] == 200
+    and R["iPhone 打开 /?link= 后先到"] == "/login"
+    and R["小红书"].get("图片数", 0) > 0
     and all(R["小红书"]["每张图片识别出的字数"])
     and R["知乎回答（没登录）"]["状态码"] == 401
     and len(R["主界面里的收藏"]) >= 1
