@@ -50,6 +50,7 @@ WIDTH, HEIGHT = 480, 680
 LINK = re.compile(r"xhslink\.com|xiaohongshu\.com|rednote\.com")
 
 WKScriptMessageHandler = objc.protocolNamed("WKScriptMessageHandler")
+WKNavigationDelegate = objc.protocolNamed("WKNavigationDelegate")
 
 
 def port_open() -> bool:
@@ -98,7 +99,7 @@ class CopyHandler(NSObject, protocols=[WKScriptMessageHandler]):
             copy_image(str(body["image"]))
 
 
-class App(NSObject):
+class App(NSObject, protocols=[WKNavigationDelegate]):
     def init(self):
         self = objc.super(App, self).init()
         self.last_link = ""
@@ -123,6 +124,7 @@ class App(NSObject):
         self.copy_handler = CopyHandler.alloc().init()
         config.userContentController().addScriptMessageHandler_name_(self.copy_handler, "copy")
         self.webview = WKWebView.alloc().initWithFrame_configuration_(NSMakeRect(0, 0, WIDTH, HEIGHT), config)
+        self.webview.setNavigationDelegate_(self)
         controller = NSViewController.alloc().init()
         controller.setView_(self.webview)
         self.popover = NSPopover.alloc().init()
@@ -148,13 +150,13 @@ class App(NSObject):
         if not self.loaded:
             self.loaded = True
             url = NSURL.URLWithString_(f"http://{HOST}:{PORT}/")
+            # 页面加载完后，WebKit 调用下面的 webView_didFinishNavigation_，在那里读剪贴板
             self.webview.loadRequest_(NSURLRequest.requestWithURL_(url))
-            # 页面要加载一会儿，加载完再读剪贴板
-            NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-                1.0, self, "readClipboard:", None, False
-            )
         else:
             self.readClipboard_(None)
+
+    def webView_didFinishNavigation_(self, _webview, _navigation):
+        self.readClipboard_(None)
 
     def readClipboard_(self, _timer):
         """剪贴板里是一条新的小红书链接 → 填进页面并开始提取；不是链接，或者和上次一样 → 什么都不做。"""
@@ -200,6 +202,7 @@ class SelfTest(NSObject):
 
     def tick_(self, timer):
         if time.time() - self.started > 240:
+            subprocess.run(["screencapture", "-x", str(self.out / "menubar.png")])
             self.finishTimer_verdict_(timer, "超时")
             return
         if self.step == "wait":
