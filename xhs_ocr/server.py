@@ -9,6 +9,7 @@ GET  /api/ocr/{id}/{i} 识别 IMAGES 里第 i 张图片上的文字，返回这�
 """
 
 import asyncio
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -85,11 +86,17 @@ async def note(request: NoteRequest):
     while len(IMAGES) > KEEP_NOTES:
         IMAGES.pop(next(iter(IMAGES)))
 
+    # 小红书正文里的话题写成 "#变美小技巧[话题]#"，去掉 "[话题]#"，只留 "#变美小技巧"
+    desc = re.sub(r"\[话题\]#", "", data.get("作品描述") or "")
+    # "作品标签" 是用空格隔开的话题名；正文里已经带着这些话题时不再单独返回，免得重复
+    tags = data.get("作品标签") or ""
+    if tags and all(f"#{t}" in desc for t in tags.split()):
+        tags = ""
     return {
         "id": note_id,
         "title": data.get("作品标题") or "",
-        "desc": data.get("作品描述") or "",
-        "tags": data.get("作品标签") or "",
+        "desc": desc,
+        "tags": tags,
         "author": data.get("作者昵称") or "",
         "type": data.get("作品类型") or "",
         "images": [f"/img/{note_id}/{i}" for i in range(len(images))],

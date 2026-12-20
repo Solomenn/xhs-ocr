@@ -7,6 +7,9 @@ on:
         description: 用来测试的小红书笔记链接（不用登录也能看到的图文笔记）
         required: true
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: macos-26
@@ -39,8 +42,12 @@ jobs:
         if: always()
         run: cp server.log ci-output/ 2>/dev/null || true
 
-      - uses: actions/upload-artifact@v4
+      # 截图和结果推到 ci-output 分支（每次覆盖），不碰 main
+      - name: 推送截图和结果
         if: always()
-        with:
-          name: ci-output
-          path: ci-output
+        run: |
+          cd ci-output
+          git init -q -b ci-output
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "测试结果 ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output
