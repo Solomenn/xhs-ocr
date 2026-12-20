@@ -19,11 +19,6 @@ from pathlib import Path
 PROFILE = Path(os.environ.get("XHS_OCR_ZHIHU_PROFILE", Path.home() / ".local" / "share" / "xhs-ocr" / "zhihu-profile"))
 EXTRACT = (Path(__file__).resolve().parent / "zhihu_extract.js").read_text()
 TIMEOUT = 40  # 秒：页面这么久还没出现正文，就算失败
-# 用普通 Chrome 的 User-Agent；Playwright 默认的 User-Agent 里带 "HeadlessChrome"，知乎会拦
-CHROME_UA = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
-)
 
 
 class ZhihuBrowser:
@@ -42,10 +37,8 @@ class ZhihuBrowser:
         self.context = await self.playwright.chromium.launch_persistent_context(
             str(PROFILE),
             headless=True,
-            user_agent=CHROME_UA,
             locale="zh-CN",
             viewport={"width": 1100, "height": 760},
-            args=["--disable-blink-features=AutomationControlled"],  # 不让页面看出这是自动控制的浏览器
         )
 
     async def fetch(self, url: str) -> dict:

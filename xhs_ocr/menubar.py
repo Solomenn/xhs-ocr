@@ -64,11 +64,6 @@ HOST = "127.0.0.1"
 PORT = 5577
 BASE = f"http://{HOST}:{PORT}"
 LINK = re.compile(r"xhslink\.com|xiaohongshu\.com|rednote\.com|zhihu\.com")
-# 知乎读取器和登录窗口用 Safari 的 User-Agent：macOS 网页引擎默认的 User-Agent 里没有 "Safari"，知乎可能不认
-SAFARI_UA = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-    "(KHTML, like Gecko) Version/26.0 Safari/605.1.15"
-)
 
 WKScriptMessageHandler = objc.protocolNamed("WKScriptMessageHandler")
 WKNavigationDelegate = objc.protocolNamed("WKNavigationDelegate")
@@ -188,7 +183,7 @@ class ZhihuReader:
     TIMEOUT = 40  # 秒：页面这么久还没出现正文，就算失败
 
     def __init__(self):
-        self.webview = make_webview(1200, 900, user_agent=SAFARI_UA)
+        self.webview = make_webview(1200, 900)
         self.queue: list[tuple[str, Future]] = []
         self.current: tuple[str, Future] | None = None
 
@@ -341,7 +336,7 @@ class App:
     def zhihu_login(self):
         self.popover.performClose_(None)
         if self.login_window is None:
-            self.login_webview = make_webview(480, 680, user_agent=SAFARI_UA, on_finish=self.login_page_loaded)
+            self.login_webview = make_webview(480, 680, on_finish=self.login_page_loaded)
             self.login_window = make_window("登录知乎", 480, 680, self.login_webview)
         load(self.login_webview, "https://www.zhihu.com/signin?next=%2F")
         self.login_window.makeKeyAndOrderFront_(None)
