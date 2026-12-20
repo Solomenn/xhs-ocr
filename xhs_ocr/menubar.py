@@ -223,6 +223,11 @@ class SelfTest(NSObject):
             self.result["截图前小窗口是否开着"] = bool(self.app.popover.isShown())
             if not self.app.popover.isShown():
                 self.app.show()
+            self.shoot_at = time.time() + 3
+            self.step = "shoot_top"
+        elif self.step == "shoot_top" and time.time() >= self.shoot_at:
+            # 先截一张小窗口最上面（输入框、正文卡片）
+            subprocess.run(["screencapture", "-x", str(self.out / "menubar-top.png")])
             # 往下滚一点，让截图里能看到第一张图片和它下面识别出的文字；再等 3 秒让页面画完
             self.app.webview.evaluateJavaScript_completionHandler_("window.scrollTo(0, 260)", None)
             self.shoot_at = time.time() + 3
