@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from io import BytesIO
 
 from curl_cffi import CurlMime, requests
@@ -56,16 +57,22 @@ def read_text(image_bytes: bytes) -> tuple[str, str]:
 
 
 def read_text_deepseek(image_bytes: bytes, key: str) -> str:
-    form = CurlMime()
-    form.addpart("purpose", data=b"text_recognition")
-    form.addpart("file", filename="image.png", content_type="image/png", data=image_bytes)
-    response = requests.post(
-        DEEPSEEK_OCR,
-        headers={"Authorization": f"Bearer {key}"},
-        multipart=form,
-        timeout=180,
-    )
-    form.close()
+    # DeepSeek 限制同时识别几张：账户余额多时最多 15 张，余额少时只有 1 张。
+    # 超过时返回 429：等 2 秒再发，最多等 90 秒；90 秒后还是 429 就报错，交给 macOS 自带的文字识别。
+    for _ in range(45):
+        form = CurlMime()
+        form.addpart("purpose", data=b"text_recognition")
+        form.addpart("file", filename="image.png", content_type="image/png", data=image_bytes)
+        response = requests.post(
+            DEEPSEEK_OCR,
+            headers={"Authorization": f"Bearer {key}"},
+            multipart=form,
+            timeout=180,
+        )
+        form.close()
+        if response.status_code != 429:
+            break
+        time.sleep(2)
     # 识别过程中服务端一直发换行符保持连接，识别完再发一个 JSON；开头的换行符不影响解析
     body = json.loads(response.text)
     if response.status_code != 200 or "error" in body:
