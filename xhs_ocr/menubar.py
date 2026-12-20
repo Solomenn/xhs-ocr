@@ -454,7 +454,11 @@ class SelfTest:
     # 下面几个是 run() 里用的小工具，都是生成器：用 yield from 调用，等待时把控制权交还给 tick
     def eval(self, webview, code):
         box = {}
-        webview.evaluateJavaScript_completionHandler_(code, lambda r, _e: box.setdefault("r", r))
+
+        def done(result, _error):  # 传给 macOS 的回调必须返回 None
+            box["r"] = result
+
+        webview.evaluateJavaScript_completionHandler_(code, done)
         while "r" not in box:
             yield
         return box["r"]
