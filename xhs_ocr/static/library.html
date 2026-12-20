@@ -4,40 +4,106 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>收藏</title>
-<link rel="stylesheet" href="/common.css">
 <style>
-  body { height: 100vh; display: grid; grid-template-columns: 300px 1fr; overflow: hidden; }
-  aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--card); }
-  aside header { display: flex; gap: 6px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
-  aside header input { flex: 1; padding: 7px 12px; border-radius: 10px; background: var(--bg); }
-  #list { overflow-y: auto; flex: 1; }
-  .item { padding: 11px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .item:hover { background: var(--bg); }
-  .item.active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  .item .title { font-weight: 600; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .item .muted { font-size: 12px; margin-top: 2px; }
-  #detail { overflow-y: auto; padding: 18px 24px 60px; min-width: 0; }
-  .empty { color: var(--muted); padding: 40px 20px; text-align: center; }
+/* 样式照 Solomenn/nnTRANS 的 index.html：左边目录栏，右边居中的宋体正文 */
+:root{
+  --bg:#ffffff; --side:#f6f7f9; --text:#1f2328; --muted:#7a828c; --line:#e6e8eb;
+  --accent:#2c5a8c; --en:#56606b; --enbg:#f5f7fa;
+  --zh:"Songti SC","Noto Serif SC","Source Han Serif SC","STSong",serif;
+  --enf:"Iowan Old Style","Palatino Linotype",Georgia,"Times New Roman",serif;
+  --ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font-family:var(--zh);display:flex;min-height:100vh}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(44,90,140,.25)}
+a:hover{border-bottom-color:var(--accent)}
+
+/* 目录 */
+#side{width:300px;flex:none;background:var(--side);border-right:1px solid var(--line);
+  height:100vh;position:sticky;top:0;overflow-y:auto;font-family:var(--ui)}
+#side .brand{padding:26px 22px 14px;font-family:var(--zh);font-size:19px;font-weight:600;letter-spacing:.5px}
+#side .brand small{display:block;font-family:var(--enf);font-style:italic;font-weight:400;
+  font-size:13px;color:var(--muted);margin-top:4px;letter-spacing:0}
+#q{display:block;width:calc(100% - 32px);margin:2px 16px 10px;padding:8px 12px 8px 30px;border:1px solid var(--line);
+  border-radius:9px;font:13.5px var(--ui);color:var(--text);outline:none;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a828c' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center}
+#q:focus{border-color:#9fb4cf}
+.tabs{display:flex;gap:4px;margin:6px 16px 10px;background:#eceef1;border-radius:9px;padding:3px}
+.tabs button{flex:1;border:0;background:none;padding:7px 4px;border-radius:7px;font:13px var(--ui);
+  color:var(--muted);cursor:pointer}
+.tabs button small{color:var(--muted);font-size:11px;margin-left:2px}
+.tabs button.on{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+#toc{list-style:none;margin:0;padding:0 10px 30px}
+#toc li a{display:block;border:0;color:var(--text);padding:8px 12px;border-radius:7px;font-size:14px;line-height:1.45;cursor:pointer}
+#toc li a span{display:block;font-size:11.5px;color:var(--muted);margin-top:1px}
+#toc li a:hover{background:#eceef1}
+#toc li a.cur{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);color:var(--accent)}
+#toc .cnt{padding:2px 12px 8px;font-size:12px;color:var(--muted)}
+
+/* 正文 */
+#main{flex:1;min-width:0}
+#bar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:4px;
+  padding:12px 22px;background:linear-gradient(var(--bg) 70%,rgba(255,255,255,0))}
+#menu{display:none;margin-right:auto;border:0;background:none;font-size:22px;cursor:pointer;color:var(--text)}
+#bar button.icon{border:0;background:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--muted);cursor:pointer}
+#bar button.icon:hover{background:#eceef1;color:var(--text)}
+button.done{color:#1a9f5a !important}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+article{max-width:720px;margin:0 auto;padding:10px 28px 80px}
+header.head{margin:18px 0 34px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+header.head h1{font-size:31px;line-height:1.35;margin:0 0 8px;font-weight:600}
+header.head .meta{font-family:var(--ui);font-size:13px;color:var(--muted);margin-top:12px}
+
+.b{position:relative;font-size:17.5px;line-height:1.95;margin:0 0 1.05em;text-align:justify;white-space:pre-wrap;word-break:break-word}
+figure{margin:1.6em 0;text-align:center}
+figure img{max-width:100%;border-radius:6px;display:block}
+/* 图片上识别出的文字：用 nnTRANS 里英文原文块的样子 */
+.ocr{position:relative;font-family:var(--ui);font-size:15px;line-height:1.75;color:var(--en);text-align:left;white-space:pre-wrap;word-break:break-word;
+  background:var(--enbg);border-left:2px solid #c3d0e0;padding:10px 40px 10px 14px;margin:8px 0 2px;border-radius:0 6px 6px 0}
+.ocr button,figure .pic button{position:absolute;border:0;cursor:pointer;display:grid;place-items:center;border-radius:7px}
+.ocr button{top:6px;right:6px;width:28px;height:28px;background:none;color:var(--muted)}
+.ocr button:hover{background:#e6eaf0;color:var(--text)}
+figure .pic{position:relative;display:inline-block;max-width:100%}
+figure .pic button{top:8px;right:8px;width:30px;height:30px;background:rgba(0,0,0,.45);color:#fff}
+figure .pic button.done{color:#7dffb3 !important}
+.empty{color:var(--muted);font-family:var(--ui);font-size:14px;text-align:center;padding:80px 20px}
+
+@media (max-width:860px){
+  #side{position:fixed;left:0;top:0;z-index:20;transform:translateX(-100%);transition:transform .25s}
+  body.menu #side{box-shadow:0 0 30px rgba(0,0,0,.15)}
+  body.menu #side{transform:none}
+  #menu{display:block}
+  article{padding:6px 20px 60px}
+  header.head h1{font-size:26px}
+}
 </style>
 </head>
 <body>
-<aside>
-  <header>
-    <input id="search" placeholder="搜索标题、正文、图片上的文字" autocomplete="off">
-  </header>
-  <div id="list"></div>
+<aside id="side">
+  <div class="brand">收藏<small>Saved from 小红书 · 知乎</small></div>
+  <input id="q" type="search" placeholder="搜索标题、正文、图片上的文字" autocomplete="off">
+  <div class="tabs" id="tabs"></div>
+  <ul id="toc"></ul>
 </aside>
-<div id="detail"><div class="empty">还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。</div></div>
+<div id="main">
+  <div id="bar"><button id="menu" aria-label="目录">☰</button></div>
+  <article id="art"></article>
+</div>
 <script src="/common.js"></script>
 <script>
-const list = document.getElementById("list");
-const detail = document.getElementById("detail");
-const search = document.getElementById("search");
+const toc = document.getElementById("toc");
+const tabs = document.getElementById("tabs");
+const art = document.getElementById("art");
+const bar = document.getElementById("bar");
+const q = document.getElementById("q");
 let notes = [];
-let current = null;  // 右边正在显示的帖子 ID
+let current = null;   // 右边正在显示的帖子 ID
+let source = "all";   // 分类标签：all / xhs / zhihu
 
-// 登录知乎的按钮：只有在菜单栏程序里才有用
-if (native) search.after(button(ICON.person, "登录知乎", () => tell({ action: "zhihu-login" }), false));
+// 窄窗口里目录栏收起来，点左上角 ☰ 打开；点了列表里的帖子再收起
+document.getElementById("menu").onclick = () => document.body.classList.toggle("menu");
 
 // 搜索：标题、作者、正文、每张图片上的文字里，只要有一处包含输入的字，就留在列表里
 function matches(note, query) {
@@ -45,56 +111,116 @@ function matches(note, query) {
   return [note.title, note.author, note.desc, note.tags, ...note.texts].join("\n").toLowerCase().includes(query.toLowerCase());
 }
 
-function drawList() {
-  const shown = notes.filter((n) => matches(n, search.value.trim()));
-  list.innerHTML = "";
-  if (shown.length === 0) {
-    list.innerHTML = `<div class="empty">${notes.length ? "没有找到" : "还没有收藏"}</div>`;
-    return;
-  }
-  for (const note of shown) {
-    const item = document.createElement("div");
-    item.className = "item" + (note.id === current ? " active" : "");
-    const title = document.createElement("div");
-    title.className = "title";
-    title.textContent = note.title || note.desc.slice(0, 40) || "（无标题）";
-    const meta = document.createElement("div");
-    meta.className = "muted";
-    meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at].filter(Boolean).join(" · ");
-    item.append(title, meta);
-    item.onclick = () => show(note.id);
-    list.append(item);
+function drawTabs() {
+  tabs.innerHTML = "";
+  for (const [key, name] of [["all", "全部"], ["xhs", "小红书"], ["zhihu", "知乎"]]) {
+    const count = notes.filter((n) => key === "all" || n.source === key).length;
+    const b = document.createElement("button");
+    b.className = key === source ? "on" : "";
+    b.innerHTML = `${name}<small>${count}</small>`;
+    b.onclick = () => { source = key; drawTabs(); drawToc(); };
+    tabs.append(b);
   }
 }
 
+function drawToc() {
+  const query = q.value.trim();
+  const shown = notes.filter((n) => (source === "all" || n.source === source) && matches(n, query));
+  toc.innerHTML = "";
+  if (query) toc.insertAdjacentHTML("beforeend", `<div class="cnt">找到 ${shown.length} 条</div>`);
+  for (const note of shown) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.className = note.id === current ? "cur" : "";
+    a.textContent = note.title || note.desc.slice(0, 40) || "（无标题）";
+    const meta = document.createElement("span");
+    meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at].filter(Boolean).join(" · ");
+    a.append(meta);
+    a.onclick = () => { show(note.id); document.body.classList.remove("menu"); };
+    li.append(a);
+    toc.append(li);
+  }
+}
+
+// 顶栏右边的图标按钮
+function iconButton(icon, title, onClick, flash = true) {
+  const b = button(icon, title, onClick, flash);
+  b.classList.add("icon");
+  return b;
+}
+
+// 把一个收藏画进右边：标题、来源和作者、正文（按空行分段），再是每张图片和它下面识别出的文字
 function show(id) {
   current = id;
-  drawList();
+  drawToc();
+  bar.querySelectorAll(".icon").forEach((b) => b.remove());
   const note = notes.find((n) => n.id === id);
   if (!note) {
-    detail.innerHTML = notes.length
-      ? '<div class="empty">在左边选一个收藏。</div>'
-      : '<div class="empty">还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。</div>';
+    art.innerHTML = `<div class="empty">${notes.length ? "在左边选一个收藏。" : "还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。"}</div>`;
     return;
   }
-  const tools = [];
-  if (native) tools.push(button(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
-  tools.push(button(ICON.trash, "取消收藏", async () => {
-    await fetch(`/api/library/${note.id}`, { method: "DELETE" });
-    notes = notes.filter((n) => n.id !== note.id);
-    show(notes[0] && notes[0].id);
-  }, false));
-  renderNote(detail, note, tools);
-  detail.scrollTop = 0;
+  const body = [note.title, note.desc, note.tags].filter(Boolean).join("\n\n");
+  const allText = () => [body, ...note.texts].filter((t) => t && t.trim()).join("\n\n");
+  if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
+  bar.append(
+    iconButton(ICON.trash, "取消收藏", async () => {
+      await fetch(`/api/library/${note.id}`, { method: "DELETE" });
+      notes = notes.filter((n) => n.id !== note.id);
+      drawTabs();
+      show(notes[0] && notes[0].id);
+    }, false),
+    iconButton(ICON.all, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
+    iconButton(ICON.copy, "复制正文", () => copyText(body)),
+  );
+
+  art.innerHTML = "";
+  const head = document.createElement("header");
+  head.className = "head";
+  const h1 = document.createElement("h1");
+  h1.textContent = note.title || "（无标题）";
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = [SOURCE_NAME[note.source], note.author, "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
+  head.append(h1, meta);
+  art.append(head);
+
+  for (const para of [note.desc, note.tags].filter(Boolean).join("\n\n").split(/\n{2,}/)) {
+    if (!para.trim()) continue;
+    const p = document.createElement("p");
+    p.className = "b";
+    p.textContent = para.trim();
+    art.append(p);
+  }
+  note.images.forEach((src, i) => {
+    const fig = document.createElement("figure");
+    const pic = document.createElement("div");
+    pic.className = "pic";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = `第 ${i + 1} 张图片`;
+    pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
+    fig.append(pic);
+    const text = note.texts[i];
+    if (text) {
+      const ocr = document.createElement("div");
+      ocr.className = "ocr";
+      ocr.textContent = text;
+      ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
+      fig.append(ocr);
+    }
+    art.append(fig);
+  });
+  window.scrollTo(0, 0);
 }
 
 async function load() {
   notes = await (await fetch("/api/library")).json();
+  drawTabs();
   show(notes.some((n) => n.id === current) ? current : notes[0] && notes[0].id);
   window.__libraryCount = notes.length;  // GitHub Actions 自动测试读它
 }
 
-search.oninput = drawList;
+q.oninput = drawToc;
 // 主界面每次打开时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
 window.reloadLibrary = load;
 load();
