@@ -33,6 +33,54 @@ security add-generic-password -U -s xhs-ocr-deepseek -a deepseek -w
 
 读知乎回答时如果提示"这条知乎内容要登录才能看"，点提示后面的"登录知乎"按钮（或者右键点菜单栏图标选"登录知乎"），在弹出的窗口里用知乎 App 扫码登录。登录成功后窗口自动关掉，小窗口重新读取刚才那个回答。登录状态保存在你的 Mac 上，以后不用再登录。
 
+## 在服务器上部署，在 iPhone 上用
+
+服务器上跑同一个网页服务，iPhone 用 Safari 打开。服务器上识别图片文字只用 DeepSeek（服务器上没有 macOS 自带的文字识别）。
+
+### 1. 在服务器上安装（Ubuntu / Debian）
+
+```bash
+git clone --recursive https://github.com/Solomenn/xhs-ocr ~/xhs-ocr
+cd ~/xhs-ocr && bash deploy/install-server.sh
+```
+
+deploy/install-server.sh 会：装 uv 和依赖、装读知乎用的 Chromium、写配置文件 ~/.config/xhs-ocr/env、装一个开机自动运行的服务 xhs-ocr。以后要更新，再运行一次 bash deploy/install-server.sh 就行。
+
+### 2. 填 DeepSeek API key
+
+```bash
+nano ~/.config/xhs-ocr/env      # 在 DEEPSEEK_API_KEY= 后面填 key，保存
+sudo systemctl restart xhs-ocr
+```
+
+收藏存在配置文件里 XHS_OCR_LIBRARY 写的文件夹（默认 ~/xhs-ocr-library）。看日志：journalctl -u xhs-ocr -n 50
+
+### 3. 用 Tailscale 让 iPhone 连上（在外面也能用）
+
+服务只开在服务器自己身上（127.0.0.1:5577），用 Tailscale 给它一个只有你自己的设备能打开的 https 地址。必须是 https：iPhone 的 Safari 只在 https 页面上允许网页写剪贴板。
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up                    # 按提示在浏览器里登录 Tailscale 账号
+sudo tailscale serve --bg 5577       # 第一次会提示去 Tailscale 后台打开 HTTPS，照做后再运行一次
+tailscale serve status               # 显示的 https://….ts.net 就是 iPhone 上要打开的地址
+```
+
+iPhone 上从 App Store 装 Tailscale，用同一个账号登录，打开它的开关。
+
+### 4. iPhone 上
+
+1. 用 Safari 打开上面的 https 地址，点底部的分享按钮 →"添加到主屏幕"。以后从主屏幕的"图文提取"图标打开。
+2. 建快捷指令，以后在小红书或知乎 App 里点"分享"就能直接提取：
+   1. 打开"快捷指令"App，点右上角的 +。
+   2. 点底部的 ⓘ，打开"在共享表单中显示"；"共享表单类型"只留"URL"和"文本"。
+   3. 添加动作"URL 编码"，编码的内容选"快捷指令输入"。
+   4. 添加动作"文本"，内容填：https://你的地址.ts.net/?link= ，后面接上一步的"URL 编码后的文本"。
+   5. 添加动作"打开 URL"，URL 选上一步的"文本"。
+   6. 把快捷指令命名为"图文提取"。
+   7. 在小红书或知乎 App 里点"分享"→"更多"→"图文提取"。
+3. 读知乎回答要先登录一次：在电脑浏览器里打开 https://你的地址.ts.net/zhihu/login，用 iPhone 上的知乎 App 扫页面里的二维码。页面显示"已登录"就好了，登录状态保存在服务器上。
+
 ## 退出和卸载
 
 右键点菜单栏图标可以退出；退出后想再用，双击 启动.command。想彻底停掉、登录时也不再自动启动，双击 卸载.command。
