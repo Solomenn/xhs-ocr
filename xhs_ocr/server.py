@@ -17,6 +17,17 @@ GET    /api/library        返回所有收藏，按左边列表里的顺序（�
 POST   /api/library-order  存手动排的顺序
 GET    /lib/{id}/{文件名}  返回收藏里的一张图片
 
+文件夹（收藏归类用，存在 LIBRARY/folders.json，见下面的 FOLDERS_FILE）
+GET    /api/folders          所有文件夹的名字
+POST   /api/folders          新建文件夹，可以顺便把几条帖子移进去
+POST   /api/folders/rename   改文件夹名
+DELETE /api/folders/{名字}   删掉文件夹，里面的帖子回到"未分类"
+POST   /api/folders/move     把几条帖子移进一个文件夹（或移回"未分类"）
+
+设置（存在 LIBRARY/settings.json，见下面的 SETTINGS_FILE）
+GET    /api/settings         读设置
+POST   /api/settings         改设置
+
 密码（只在设置了环境变量 XHS_OCR_PASSWORD 时起作用，见下面的 require_login）
 GET    /login              输密码的页面
 POST   /login              检查密码，对了就发一个保存一年的登录 cookie
@@ -242,10 +253,22 @@ async def note(request: NoteRequest):
         for cache in (NOTES, IMAGES, TEXTS, POST_JOBS):
             cache.pop(oldest, None)
 
+    saved = (LIBRARY / note_id / "note.json").exists()
+    # 设置里开了"读取后自动收藏"（见下面的 read_settings）：
+    #   这条还没收藏 → 在后台收藏（等图片上的文字识别完再存），放进"未分类"；返回的 saved 是 True，小窗口里的星星直接是实心的
+    #   已经收藏过   → 不动，还在原来的文件夹里
+    if not saved and read_settings()["auto_save"]:
+        task = asyncio.create_task(save(note_id))
+        AUTO_SAVES.add(task)
+        task.add_done_callback(AUTO_SAVES.discard)
+        saved = True
     return data | {
         "images": [f"/img/{note_id}/{i}" for i in range(len(images))],
-        "saved": (LIBRARY / note_id / "note.json").exists(),
+        "saved": saved,
     }
+
+
+AUTO_SAVES: set[asyncio.Task] = set()  # 正在后台进行的自动收藏；存着它们，免得还没做完就被 Python 回收
 
 
 async def read_xhs(link: str) -> dict:
@@ -458,16 +481,21 @@ async def save(note_id: str):
 @app.delete("/api/library/{note_id}")
 async def unsave(note_id: str):
     shutil.rmtree(library_dir(note_id), ignore_errors=True)
+    folders = read_folders()
+    if folders["of"].pop(note_id, None) is not None:
+        write_folders(folders)
     return {"saved": False}
 
 
 @app.get("/api/library")
 async def library():
     notes = []
+    folder_of = read_folders()["of"]
     for path in LIBRARY.glob("*/note.json") if LIBRARY.exists() else []:
         record = json.loads(path.read_text())
         record["texts"] = [i["text"] for i in record["images"]]
         record["images"] = [f"/lib/{record['id']}/{i['file']}" for i in record["images"]]
+        record["folder"] = folder_of.get(record["id"], "")
         notes.append(record)
     # 先按收藏时间排，最新收藏的在前；saved_at 只精确到分钟，同一分钟收藏的几条再按 note.json 写入的时间排
     notes.sort(key=lambda r: (r["saved_at"], (LIBRARY / r["id"] / "note.json").stat().st_mtime), reverse=True)
@@ -511,3 +539,149 @@ async def library_image(note_id: str, name: str):
     if not path.exists():
         raise HTTPException(404, "这张图片不在收藏里")
     return FileResponse(path)
+
+
+# ---------- 文件夹 ----------
+# 收藏可以归类到自己建的文件夹里；每条收藏只在一个文件夹里，没放进任何文件夹的就是"未分类"。
+# 存在 FOLDERS_FILE 里（不移动 LIBRARY 里的帖子文件夹），样子是：
+#   {"folders": ["穿搭", "学习"],                     ← 所有文件夹的名字，按建立的先后
+#    "of": {"xhs-6971a639000000002103c9f1": "穿搭"}}  ← 帖子 ID → 它在哪个文件夹；不在这里的帖子是"未分类"
+FOLDERS_FILE = LIBRARY / "folders.json"
+UNSORTED = "未分类"
+
+
+def read_folders() -> dict:
+    try:
+        data = json.loads(FOLDERS_FILE.read_text())
+        return {"folders": list(data.get("folders", [])), "of": dict(data.get("of", {}))}
+    except (FileNotFoundError, ValueError):
+        return {"folders": [], "of": {}}
+
+
+def write_folders(data: dict) -> None:
+    LIBRARY.mkdir(parents=True, exist_ok=True)
+    FOLDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def check_folder_name(name: str, folders: list[str]) -> str:
+    """检查新文件夹名：去掉首尾空格后
+    是空的、叫"未分类"、超过 30 个字、和已有的文件夹重名 → 报错，告诉用户哪里不行
+    其余 → 返回去掉首尾空格的名字
+    """
+    name = name.strip()
+    if not name:
+        raise HTTPException(400, "文件夹名不能是空的。")
+    if name == UNSORTED:
+        raise HTTPException(400, "「未分类」是自带的，换一个名字。")
+    if len(name) > 30:
+        raise HTTPException(400, "文件夹名最多 30 个字。")
+    if name in folders:
+        raise HTTPException(400, f"已经有叫「{name}」的文件夹了。")
+    return name
+
+
+class FolderRequest(BaseModel):
+    name: str
+    ids: list[str] = []  # 建文件夹时顺便移进去的帖子 ID（在主界面里先多选、再新建文件夹）
+
+
+class RenameRequest(BaseModel):
+    old: str
+    new: str
+
+
+class MoveRequest(BaseModel):
+    ids: list[str]
+    folder: str  # 空字符串表示移回"未分类"
+
+
+@app.get("/api/folders")
+async def folders():
+    """返回所有文件夹的名字，按建立的先后（不含"未分类"）。"""
+    return {"folders": read_folders()["folders"]}
+
+
+@app.post("/api/folders")
+async def create_folder(request: FolderRequest):
+    """新建文件夹；传了 ids 的话，把这些帖子移进新文件夹。"""
+    data = read_folders()
+    name = check_folder_name(request.name, data["folders"])
+    data["folders"].append(name)
+    for note_id in request.ids:
+        data["of"][note_id] = name
+    write_folders(data)
+    return {"folders": data["folders"]}
+
+
+@app.post("/api/folders/rename")
+async def rename_folder(request: RenameRequest):
+    """改文件夹名；里面的帖子跟着到新名字下。"""
+    data = read_folders()
+    if request.old not in data["folders"]:
+        raise HTTPException(404, f"没有叫「{request.old}」的文件夹。")
+    others = [f for f in data["folders"] if f != request.old]
+    new = check_folder_name(request.new, others)
+    data["folders"] = [new if f == request.old else f for f in data["folders"]]
+    data["of"] = {k: (new if v == request.old else v) for k, v in data["of"].items()}
+    write_folders(data)
+    return {"folders": data["folders"]}
+
+
+@app.delete("/api/folders/{name}")
+async def delete_folder(name: str):
+    """删掉文件夹；里面的帖子不删，回到"未分类"。"""
+    data = read_folders()
+    data["folders"] = [f for f in data["folders"] if f != name]
+    data["of"] = {k: v for k, v in data["of"].items() if v != name}
+    write_folders(data)
+    return {"folders": data["folders"]}
+
+
+@app.post("/api/folders/move")
+async def move_to_folder(request: MoveRequest):
+    """把几条帖子移进一个文件夹：folder 是空字符串 → 移回"未分类"；folder 不存在 → 报错。"""
+    data = read_folders()
+    if request.folder and request.folder not in data["folders"]:
+        raise HTTPException(404, f"没有叫「{request.folder}」的文件夹。")
+    for note_id in request.ids:
+        if request.folder:
+            data["of"][note_id] = request.folder
+        else:
+            data["of"].pop(note_id, None)
+    write_folders(data)
+    return {"moved": len(request.ids)}
+
+
+# ---------- 设置 ----------
+# 存在 SETTINGS_FILE 里，现在只有一项：
+#   auto_save  读取一条帖子以后要不要自动收藏
+#              True  → 自动收藏，放进"未分类"
+#              False → 不收藏，点星星才收藏（默认）
+# Mac 上在菜单栏图标的右键菜单里改（xhs_ocr/menubar.py 直接调用 read_settings / write_settings）
+SETTINGS_FILE = LIBRARY / "settings.json"
+DEFAULT_SETTINGS = {"auto_save": False}
+
+
+def read_settings() -> dict:
+    try:
+        return DEFAULT_SETTINGS | json.loads(SETTINGS_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        return dict(DEFAULT_SETTINGS)
+
+
+def write_settings(settings: dict) -> None:
+    LIBRARY.mkdir(parents=True, exist_ok=True)
+    SETTINGS_FILE.write_text(json.dumps(read_settings() | settings, ensure_ascii=False, indent=2))
+
+
+@app.get("/api/settings")
+async def get_settings():
+    return read_settings()
+
+
+@app.post("/api/settings")
+async def set_settings(request: Request):
+    """改设置：传来的 JSON 里只认 DEFAULT_SETTINGS 里有的项，其余忽略。"""
+    body = await request.json()
+    write_settings({k: v for k, v in body.items() if k in DEFAULT_SETTINGS})
+    return read_settings()

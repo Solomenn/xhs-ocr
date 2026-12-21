@@ -10,6 +10,10 @@ const ICON = {
   books: '<svg viewBox="0 0 24 24"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="M16.5 5.5l3.8 1-3.5 13-3.8-1z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  rich: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><path d="M14 5h7M14 9h7M3 15h18M3 19h18"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
 };
 
@@ -139,11 +143,62 @@ function joinAllText(body, imageTexts) {
   return parts.join("\n\n");
 }
 
+// "复制全部图文"要复制的内容，按原帖里的顺序排好：每一项是 {text: 一段文字} 或 {image: 图片地址}。
+//   最前面是标题（title 为 true）
+//   正文每一行一段（去掉话题标签）；知乎正文里 [[图片N]] 那一行换成第 N 张图片，图片后面紧跟这张图上识别出的文字
+//   没放进正文的图片（小红书的图片都是这样）依次放在正文后面，每张图片后面紧跟它上面的文字
+// imageTexts：每张图片上识别出的文字（没识别出的是空字符串）；和主界面显示的一样，先去空行、去掉和前一张重复的开头
+// 例子（小红书）：[{标题}, {正文第 1 段}, {正文第 2 段}, {图片 1}, {图 1 上的文字}, {图片 2}, {图 2 上的文字}……]
+function richBlocks(note, imageTexts) {
+  const blocks = note.title ? [{ text: note.title, title: true }] : [];
+  const texts = dropRepeatedHeads(imageTexts.map(ocrText));
+  const placed = new Set();
+  const addImage = (i) => {
+    blocks.push({ image: note.images[i] });
+    if (texts[i]) blocks.push({ text: texts[i] });
+    placed.add(i);
+  };
+  for (const para of stripTags(note.desc).split(/\n+/)) {
+    const mark = para.trim().match(/^\[\[图片(\d+)\]\]$/);
+    if (mark) {
+      const i = Number(mark[1]) - 1;
+      if (i < note.images.length && !placed.has(i)) addImage(i);
+    } else if (para.trim()) {
+      blocks.push({ text: para.trim() });
+    }
+  }
+  note.images.forEach((_, i) => { if (!placed.has(i)) addImage(i); });
+  return blocks;
+}
+
+// 把 richBlocks 排好的图文一次放进剪贴板，粘贴到备忘录、Pages、Word、Obsidian 等能放图片的地方，图片和文字都在、顺序不变：
+//   在 Mac 菜单栏程序里 → 交给 xhs_ocr/menubar.py 的 copy_rich
+//   在浏览器里（例如 iPhone）→ 写一段网页格式（图片直接嵌在里面）和一份纯文字进剪贴板
+async function copyRich(blocks) {
+  if (native) return tell({ action: "copy-rich", blocks });
+  const escape = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  const dataUrl = async (src) => {
+    const blob = await (await fetch(src)).blob();
+    return new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(blob); });
+  };
+  // Safari 要求点按钮时立刻调用 clipboard.write，所以图片的下载放在传进去的 Promise 里
+  const html = (async () => {
+    const parts = [];
+    for (const b of blocks) {
+      if (b.image) parts.push(`<p><img src="${await dataUrl(b.image)}" style="max-width:100%"></p>`);
+      else parts.push(b.title ? `<h1>${escape(b.text)}</h1>` : `<p>${escape(b.text)}</p>`);
+    }
+    return new Blob([parts.join("\n")], { type: "text/html" });
+  })();
+  const plain = blocks.filter((b) => b.text).map((b) => b.text).join("\n\n");
+  await navigator.clipboard.write([new ClipboardItem({ "text/html": html, "text/plain": new Blob([plain], { type: "text/plain" }) })]);
+}
+
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。
 // tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）。
-// 返回 { texts, allText, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
+// 返回 result = { texts, allText, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
 // allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束。
 function renderNote(root, note, tools = []) {
   root.innerHTML = "";
@@ -157,6 +212,11 @@ function renderNote(root, note, tools = []) {
   toolbar.className = "tools";
   toolbar.append(
     ...tools,
+    // 复制全部图文：图片还在识别时先等识别完，再复制
+    button(ICON.rich, "复制全部图文（正文、图片和图上的文字，按原来的顺序）", async () => {
+      await result.done;
+      await copyRich(richBlocks(note, note.images.map((_, i) => texts[i + 1] || "")));
+    }),
     button(ICON.all, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
     button(ICON.copy, "复制正文", () => copyText(body)),
   );
@@ -171,6 +231,7 @@ function renderNote(root, note, tools = []) {
   card.append(toolbar, h1, meta, desc);
   root.append(card);
 
+  const result = { texts, allText, done: null };
   const jobs = note.images.map((src, i) => {
     const row = document.createElement("div");
     row.className = "card row";
@@ -207,5 +268,6 @@ function renderNote(root, note, tools = []) {
       .then((d) => show(d.text))
       .catch(() => { text.innerHTML = '<span class="muted">识别失败</span>'; });
   });
-  return { texts, allText, done: Promise.all(jobs) };
+  result.done = Promise.all(jobs);
+  return result;
 }

@@ -47,6 +47,33 @@ a:hover{border-bottom-color:var(--accent)}
 #toc li.drop-before{box-shadow:inset 0 2px 0 var(--accent)}
 #toc li.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
 #toc .cnt{padding:2px 12px 8px;font-size:12px;color:var(--muted)}
+/* 文件夹 */
+#folders{list-style:none;margin:0 0 6px;padding:0 10px}
+#folders li{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;font-size:13.5px;cursor:pointer;color:var(--text)}
+#folders li svg{width:16px;height:16px;color:var(--muted);flex:none}
+#folders li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#folders li small{color:var(--muted);font-size:11.5px}
+#folders li:hover{background:#eceef1}
+#folders li.cur{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);color:var(--accent)}
+#folders li.drop{background:#dde8f5}
+#folders li button{display:none;border:0;background:none;padding:2px;border-radius:5px;color:var(--muted);cursor:pointer}
+#folders li:hover button{display:grid}
+#folders li button:hover{background:#dfe2e6;color:var(--text)}
+#folders li.add{color:var(--muted)}
+#folders input{flex:1;min-width:0;font:13.5px var(--ui);border:1px solid #9fb4cf;border-radius:6px;padding:3px 6px;outline:none}
+#folders .err{font-size:12px;color:#c0392b;padding:0 10px 6px 34px}
+/* 列表上面一行：当前看的文件夹 + 多选 */
+#listhead{display:flex;align-items:center;justify-content:space-between;margin:4px 22px 4px;font-size:12px;color:var(--muted)}
+#listhead button{border:0;background:none;font:12px var(--ui);color:var(--accent);cursor:pointer;padding:2px 4px}
+/* 多选：选中的帖子前面打勾 */
+body.selecting #toc li a{padding-left:34px;position:relative}
+body.selecting #toc li a::before{content:"";position:absolute;left:11px;top:11px;width:14px;height:14px;border:1.5px solid #b5bcc5;border-radius:4px;background:#fff}
+body.selecting #toc li a.sel::before{background:var(--accent);border-color:var(--accent)}
+body.selecting #toc li a.sel::after{content:"";position:absolute;left:16px;top:13px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#selbar{display:none;position:sticky;bottom:0;background:var(--side);border-top:1px solid var(--line);padding:10px 16px;gap:8px;align-items:center;font-size:13px}
+body.selecting #selbar{display:flex}
+#selbar span{flex:1;color:var(--muted)}
+#selbar select{font:13px var(--ui);padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:#fff}
 
 /* 正文 */
 #main{flex:1;min-width:0}
@@ -112,7 +139,10 @@ figure .pic button.done{color:#7dffb3 !important}
   <div class="brand">收藏<small>Saved from 小红书 · 知乎</small></div>
   <input id="q" type="search" placeholder="搜索标题、正文、图片上的文字" autocomplete="off">
   <div class="tabs" id="tabs"></div>
+  <ul id="folders"></ul>
+  <div id="listhead"><span id="where"></span><button id="selectBtn" type="button">多选</button></div>
   <ul id="toc"></ul>
+  <div id="selbar"><span id="selcount"></span><select id="moveTo"></select></div>
 </aside>
 <div id="main">
   <div id="bar"><button id="menu" aria-label="目录">☰</button></div>
@@ -128,6 +158,11 @@ const q = document.getElementById("q");
 let notes = [];
 let current = null;   // 右边正在显示的帖子 ID
 let source = "all";   // 分类标签：all / xhs / zhihu
+let folderNames = []; // 自己建的文件夹，按建立的先后（不含"未分类"）
+let folder = null;    // 左边正在看的文件夹：null = 全部收藏，"" = 未分类，其余 = 文件夹名
+let selected = new Set();  // 多选时选中的帖子 ID
+const foldersEl = document.getElementById("folders");
+const moveTo = document.getElementById("moveTo");
 
 // 在浏览器里（例如 iPhone）打开时，顶栏左边加一个回到提取页面的按钮；Mac 上主界面是单独的窗口，不需要
 if (!native) {
@@ -156,20 +191,181 @@ function drawTabs() {
   }
 }
 
+// 发一个 JSON 请求；服务器报错时（例如文件夹重名）把它的说明当成错误抛出来
+async function send(method, url, body) {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `出错了（HTTP ${res.status}）`);
+  return data;
+}
+
+function inFolder(note) {
+  return folder === null || note.folder === folder;
+}
+
+// 左边的文件夹列表：全部收藏、未分类、自己建的文件夹（每个后面是里面的帖子数），最后一行新建文件夹。
+//   点一行 → 列表只显示这个文件夹里的帖子
+//   把帖子从列表拖到一行上松手 → 移进这个文件夹（拖的是选中的帖子之一时，选中的都移进去）
+//   自己建的文件夹，鼠标移上去右边出现两个按钮：铅笔 = 改名，× = 删掉文件夹（里面的帖子回到"未分类"，不会删掉帖子）
+//   新建文件夹：点最后一行 → 变成输入框，输名字按回车；多选了帖子时，选中的帖子直接放进新文件夹
+function drawFolders(error = "") {
+  foldersEl.innerHTML = "";
+  const row = (name, key, count) => {
+    const li = document.createElement("li");
+    li.className = folder === key ? "cur" : "";
+    li.innerHTML = ICON.folder;
+    const label = document.createElement("span");
+    label.className = "name";
+    label.textContent = name;
+    const small = document.createElement("small");
+    small.textContent = count;
+    li.append(label, small);
+    li.onclick = () => { folder = key; drawFolders(); drawToc(); };
+    if (key !== null) {
+      li.addEventListener("dragover", (e) => { if (dragging) { e.preventDefault(); li.classList.add("drop"); } });
+      li.addEventListener("dragleave", () => li.classList.remove("drop"));
+      li.addEventListener("drop", (e) => {
+        e.preventDefault();
+        li.classList.remove("drop");
+        moveNotes(selected.has(dragging) ? [...selected] : [dragging], key);
+      });
+    }
+    foldersEl.append(li);
+    return li;
+  };
+  row("全部收藏", null, notes.length);
+  row("未分类", "", notes.filter((n) => !n.folder).length);
+  for (const name of folderNames) {
+    const li = row(name, name, notes.filter((n) => n.folder === name).length);
+    const rename = button(ICON.pencil, "改名", () => editRow(li, name, async (value) => {
+      await send("POST", "/api/folders/rename", { old: name, new: value });
+      notes.forEach((n) => { if (n.folder === name) n.folder = value.trim(); });
+      if (folder === name) folder = value.trim();
+    }), false);
+    const remove = button(ICON.close, "删掉文件夹（里面的帖子回到未分类）", async () => {
+      await send("DELETE", `/api/folders/${encodeURIComponent(name)}`);
+      notes.forEach((n) => { if (n.folder === name) n.folder = ""; });
+      if (folder === name) folder = null;
+      await loadFolders();
+    }, false);
+    for (const b of [rename, remove]) b.addEventListener("click", (e) => e.stopPropagation());
+    li.append(rename, remove);
+  }
+  const add = document.createElement("li");
+  add.className = "add";
+  add.innerHTML = ICON.folder;
+  const label = document.createElement("span");
+  label.className = "name";
+  label.textContent = selected.size ? `用选中的 ${selected.size} 条新建文件夹` : "新建文件夹";
+  add.append(label);
+  add.onclick = () => editRow(add, "", async (value) => {
+    const ids = [...selected];
+    await send("POST", "/api/folders", { name: value, ids });
+    notes.forEach((n) => { if (ids.includes(n.id)) n.folder = value.trim(); });
+    if (ids.length) endSelecting();
+  });
+  foldersEl.append(add);
+  if (error) {
+    const err = document.createElement("div");
+    err.className = "err";
+    err.textContent = error;
+    foldersEl.append(err);
+  }
+}
+
+// 把一行变成输入框，里面先填好 value：按回车 → 调用 save(输入的字)，成功后重画文件夹列表；出错 → 在下面显示原因；按 Esc 或点别处 → 不改
+function editRow(li, value, save) {
+  li.innerHTML = ICON.folder;
+  li.onclick = null;
+  const input = document.createElement("input");
+  input.value = value;
+  li.append(input);
+  input.focus();
+  input.select();
+  let busy = false;
+  input.onkeydown = async (e) => {
+    if (e.key === "Escape") return drawFolders();
+    if (e.key !== "Enter" || e.isComposing || busy) return;  // 正在用输入法打字时的回车是选字，不算
+    busy = true;
+    try {
+      await save(input.value);
+      await loadFolders();
+    } catch (error) {
+      drawFolders(error.message);
+    }
+  };
+  input.onblur = () => { if (!busy) drawFolders(); };
+}
+
+// 把几条帖子移进文件夹 key（"" = 未分类），然后退出多选
+async function moveNotes(ids, key) {
+  await send("POST", "/api/folders/move", { ids, folder: key });
+  notes.forEach((n) => { if (ids.includes(n.id)) n.folder = key; });
+  endSelecting();
+}
+
+// 多选：点列表上面的"多选"（或者按住 ⌘ / Shift 点帖子）进入；进入后点帖子是选上 / 取消，不打开帖子。
+// 选了以后可以：从最下面的"移到…"选一个文件夹；或者点"用选中的 N 条新建文件夹"；或者把其中一条拖到左边某个文件夹上。
+function startSelecting() {
+  document.body.classList.add("selecting");
+  drawToc();
+}
+function endSelecting() {
+  selected = new Set();
+  document.body.classList.remove("selecting");
+  drawFolders();
+  drawToc();
+}
+document.getElementById("selectBtn").onclick = () =>
+  document.body.classList.contains("selecting") ? endSelecting() : startSelecting();
+moveTo.onchange = async () => {
+  const key = moveTo.value;
+  moveTo.value = "-";
+  if (key !== "-" && selected.size) await moveNotes([...selected], key);
+};
+
+function drawSelbar() {
+  const selecting = document.body.classList.contains("selecting");
+  document.getElementById("selectBtn").textContent = selecting ? "完成" : "多选";
+  document.getElementById("selcount").textContent = `已选 ${selected.size} 条`;
+  moveTo.innerHTML = "";
+  for (const [value, name] of [["-", "移到…"], ["", "未分类"], ...folderNames.map((f) => [f, f])]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = name;
+    moveTo.append(option);
+  }
+  moveTo.disabled = !selected.size;
+}
+
 function drawToc() {
   const query = q.value.trim();
-  const shown = notes.filter((n) => (source === "all" || n.source === source) && matches(n, query));
+  document.getElementById("where").textContent = folder === null ? "全部收藏" : folder || "未分类";
+  drawSelbar();
+  const shown = notes.filter((n) => (source === "all" || n.source === source) && inFolder(n) && matches(n, query));
   toc.innerHTML = "";
   if (query) toc.insertAdjacentHTML("beforeend", `<div class="cnt">找到 ${shown.length} 条</div>`);
+  else if (!shown.length && notes.length) toc.insertAdjacentHTML("beforeend", `<div class="cnt">这里还没有帖子。把左边列表里的帖子拖到文件夹上，或者多选以后移过来。</div>`);
   for (const note of shown) {
     const li = document.createElement("li");
     const a = document.createElement("a");
-    a.className = note.id === current ? "cur" : "";
+    a.className = (note.id === current ? "cur " : "") + (selected.has(note.id) ? "sel" : "");
     a.textContent = note.title || note.desc.slice(0, 40) || "（无标题）";
     const meta = document.createElement("span");
-    meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at].filter(Boolean).join(" · ");
+    meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at, folder === null && note.folder].filter(Boolean).join(" · ");
     a.append(meta);
-    a.onclick = () => { show(note.id); document.body.classList.remove("menu"); };
+    a.onclick = (e) => {
+      // 按住 ⌘ 或 Shift 点 → 进入多选并选上这一条
+      if ((e.metaKey || e.shiftKey) && !document.body.classList.contains("selecting")) startSelecting();
+      if (document.body.classList.contains("selecting")) {
+        selected.has(note.id) ? selected.delete(note.id) : selected.add(note.id);
+        drawFolders();
+        drawToc();
+        return;
+      }
+      show(note.id);
+      document.body.classList.remove("menu");
+    };
     li.append(a);
     makeDraggable(li, note.id);
     toc.append(li);
@@ -280,8 +476,10 @@ function show(id) {
       await fetch(`/api/library/${note.id}`, { method: "DELETE" });
       notes = notes.filter((n) => n.id !== note.id);
       drawTabs();
+      drawFolders();
       show(notes[0] && notes[0].id);
     }, false),
+    iconButton(ICON.rich, "复制全部图文（正文、图片和图上的文字，按原来的顺序）", () => copyRich(richBlocks(note, note.texts))),
     iconButton(ICON.all, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
     iconButton(ICON.copy, "复制正文", () => copyText(body)),
   );
@@ -327,8 +525,16 @@ function show(id) {
   window.scrollTo(0, 0);
 }
 
+async function loadFolders() {
+  folderNames = (await (await fetch("/api/folders")).json()).folders;
+  if (folder && !folderNames.includes(folder)) folder = null;
+  drawFolders();
+  drawToc();
+}
+
 async function load() {
   notes = await (await fetch("/api/library")).json();
+  await loadFolders();
   drawTabs();
   show(notes.some((n) => n.id === current) ? current : notes[0] && notes[0].id);
   window.__libraryCount = notes.length;  // GitHub Actions 自动测试读它

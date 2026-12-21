@@ -9,11 +9,14 @@
 小窗口和主界面里的按钮通过 webkit.messageHandlers.app.postMessage({action: ...}) 让这里做事：
   copy-text     把文字写进系统剪贴板
   copy-image    把一张图片写进系统剪贴板
+  copy-rich     把一个帖子的标题、正文、所有图片和图上的文字按顺序一次写进系统剪贴板（见 copy_rich）
   open-library  打开主界面
   zhihu-login   打开登录窗口
   open-url      用默认浏览器打开原帖
 """
 
+import base64
+import html
 import json
 import os
 import re
@@ -37,17 +40,23 @@ from AppKit import (
     NSEventMaskLeftMouseUp,
     NSEventMaskRightMouseUp,
     NSEventTypeRightMouseUp,
+    NSFileWrapper,
+    NSFont,
+    NSFontAttributeName,
     NSImage,
     NSMenu,
     NSMenuItem,
     NSMinYEdge,
     NSPasteboard,
+    NSPasteboardTypeHTML,
+    NSPasteboardTypeRTFD,
     NSPasteboardTypeString,
     NSPopover,
     NSPopoverBehaviorTransient,
     NSScreen,
     NSSecureTextField,
     NSStatusBar,
+    NSTextAttachment,
     NSVariableStatusItemLength,
     NSViewController,
     NSWindow,
@@ -57,7 +66,7 @@ from AppKit import (
     NSWindowStyleMaskTitled,
     NSWorkspace,
 )
-from Foundation import NSData, NSMakeRect, NSMakeSize, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
+from Foundation import NSAttributedString, NSData, NSMutableAttributedString, NSMakeRect, NSMakeSize, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
 from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKWebsiteDataStore, WKWebView, WKWebViewConfiguration
@@ -104,16 +113,62 @@ def clipboard_text() -> str:
     return NSPasteboard.generalPasteboard().stringForType_(NSPasteboardTypeString) or ""
 
 
-def copy_image(src: str):
+def image_bytes(src: str) -> bytes:
     """src 是页面里图片的地址：
     /img/帖子 ID/第几张 → 刚读取的帖子，图片在 server.IMAGES 里
     /lib/帖子 ID/文件名 → 收藏里的帖子，图片是收藏文件夹里的文件
     """
     _, kind, note_id, name = src.split("/")
     if kind == "img":
-        content, _ = server.IMAGES[note_id][int(name)]
-    else:
-        content = (server.library_dir(note_id) / name).read_bytes()
+        return server.IMAGES[note_id][int(name)][0]
+    return (server.library_dir(note_id) / name).read_bytes()
+
+
+def copy_rich(blocks: list[dict]):
+    """把页面传来的图文（common.js 的 richBlocks 排好的，每项是 {"text": 一段文字} 或 {"image": 图片地址}）
+    按顺序写进系统剪贴板，同时放三种格式，粘贴到哪个 app 就用它认得的那一种：
+      RTFD  带图片的富文本：备忘录、Pages、Word、文本编辑
+      HTML  网页格式，图片直接嵌在里面：Obsidian、Notion、网页编辑器
+      纯文字 只有文字，没有图片：微信、终端等只收文字的地方
+    每张图片转成 JPEG；在 RTFD 和 HTML 里显示宽度最多 480 点，原图不缩小，粘贴后仍是原图。
+    """
+    rich = NSMutableAttributedString.alloc().init()
+    body = {NSFontAttributeName: NSFont.systemFontOfSize_(14)}
+    title = {NSFontAttributeName: NSFont.boldSystemFontOfSize_(20)}
+    pages, texts = [], []
+    for n, block in enumerate(blocks):
+        if "image" in block:
+            picture = Image.open(BytesIO(image_bytes(str(block["image"])))).convert("RGB")
+            buffer = BytesIO()
+            picture.save(buffer, "JPEG", quality=90)
+            jpeg = buffer.getvalue()
+            width = min(480, picture.width)
+            height = round(picture.height * width / picture.width)
+            wrapper = NSFileWrapper.alloc().initRegularFileWithContents_(NSData.dataWithBytes_length_(jpeg, len(jpeg)))
+            wrapper.setPreferredFilename_(f"图片{n + 1}.jpg")
+            attachment = NSTextAttachment.alloc().initWithFileWrapper_(wrapper)
+            attachment.setBounds_(NSMakeRect(0, 0, width, height))
+            rich.appendAttributedString_(NSAttributedString.attributedStringWithAttachment_(attachment))
+            rich.appendAttributedString_(NSAttributedString.alloc().initWithString_attributes_("\n\n", body))
+            pages.append(f'<p><img src="data:image/jpeg;base64,{base64.b64encode(jpeg).decode()}" width="{width}"></p>')
+        else:
+            text = str(block["text"])
+            style = title if block.get("title") else body
+            rich.appendAttributedString_(NSAttributedString.alloc().initWithString_attributes_(text + "\n\n", style))
+            tag = "h1" if block.get("title") else "p"
+            pages.append(f"<{tag}>{html.escape(text).replace(chr(10), '<br>')}</{tag}>")
+            texts.append(text)
+    rtfd = rich.RTFDFromRange_documentAttributes_((0, rich.length()), {})
+    pasteboard = NSPasteboard.generalPasteboard()
+    pasteboard.declareTypes_owner_([NSPasteboardTypeRTFD, NSPasteboardTypeHTML, NSPasteboardTypeString], None)
+    pasteboard.setData_forType_(rtfd, NSPasteboardTypeRTFD)
+    pasteboard.setString_forType_("\n".join(pages), NSPasteboardTypeHTML)
+    pasteboard.setString_forType_("\n\n".join(texts), NSPasteboardTypeString)
+
+
+def copy_image(src: str):
+    """src 是页面里图片的地址，见 image_bytes。"""
+    content = image_bytes(src)
     # 统一转成 PNG 再交给 NSImage，粘贴到微信、备忘录等 app 里都能识别
     buffer = BytesIO()
     Image.open(BytesIO(content)).save(buffer, "PNG")
@@ -259,6 +314,10 @@ class ClickTarget(NSObject):
     def deepseekKey_(self, _sender):
         self.app.ask_deepseek_key()
 
+    def autoSave_(self, _sender):
+        # 开着 → 关掉；关着 → 开
+        server.write_settings({"auto_save": not server.read_settings()["auto_save"]})
+
 
 class App:
     def __init__(self):
@@ -350,6 +409,8 @@ class App:
           知乎：已登录 / 未登录       （点了打开登录窗口）
           DeepSeek API key：已设置 / 未设置（点了弹出输入框）
           ──
+          读取后自动收藏到「未分类」  （前面打勾 = 开着；点一下开、再点一下关，存在 server.SETTINGS_FILE 里）
+          ──
           退出
         """
         menu = NSMenu.alloc().init()
@@ -364,6 +425,10 @@ class App:
             for title, action in group:
                 menu.addItemWithTitle_action_keyEquivalent_(title, action, "").setTarget_(self.click_target)
             menu.addItem_(NSMenuItem.separatorItem())
+        auto = menu.addItemWithTitle_action_keyEquivalent_("读取后自动收藏到「未分类」", "autoSave:", "")
+        auto.setTarget_(self.click_target)
+        auto.setState_(1 if server.read_settings()["auto_save"] else 0)
+        menu.addItem_(NSMenuItem.separatorItem())
         menu.addItemWithTitle_action_keyEquivalent_("退出", "terminate:", "q")
         self.current_menu = menu  # 自动测试截图后用它关掉菜单
         self.item.setMenu_(menu)
@@ -432,6 +497,8 @@ class App:
             copy_text(str(message["text"]))
         elif action == "copy-image":
             copy_image(str(message["src"]))
+        elif action == "copy-rich":
+            copy_rich([dict(b) for b in message["blocks"]])
         elif action == "open-library":
             self.open_library()
         elif action == "zhihu-login":
@@ -456,11 +523,33 @@ def main_menu():
     return main
 
 
+def check_rich_clipboard(out: Path, name: str) -> dict:
+    """自动测试用：看剪贴板里"复制全部图文"放进去的东西。
+    返回剪贴板里有哪几种格式、网页格式里有几张图片、纯文字有多少字；
+    再把带图片的富文本存成 out/name.rtfd，用 macOS 的快速查看生成一张预览图 out/name.rtfd.png，看粘贴出来是什么样
+    """
+    pasteboard = NSPasteboard.generalPasteboard()
+    types = [str(t) for t in pasteboard.types() or []]
+    page = pasteboard.stringForType_(NSPasteboardTypeHTML) or ""
+    info = {"类型": types, "网页格式里的图片数": page.count("<img"), "纯文字字数": len(clipboard_text())}
+    rtfd = pasteboard.dataForType_(NSPasteboardTypeRTFD)
+    if rtfd is not None:
+        rich = NSAttributedString.alloc().initWithRTFD_documentAttributes_(rtfd, None)[0]
+        wrapper = rich.RTFDFileWrapperFromRange_documentAttributes_((0, rich.length()), {})
+        target = out / f"{name}.rtfd"
+        wrapper.writeToURL_options_originalContentsURL_error_(NSURL.fileURLWithPath_(str(target)), 0, None, None)
+        subprocess.run(["qlmanage", "-t", "-s", "1000", "-o", str(out), str(target)], capture_output=True)
+        info["富文本里的图片数"] = sum(1 for p in target.iterdir() if p.suffix == ".jpg") if target.exists() else 0
+    return info
+
+
 class SelfTest:
     """GitHub Actions 里自动测试，按顺序做三件事，每件都截图：
-    1. 小红书：把链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"复制全部文字"、右键点图片，检查剪贴板 → 点"收藏"检查收藏文件夹
-    2. 知乎：把专栏文章链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"收藏"，检查正文里有图片位置的标记
-    3. 主界面：打开，检查里面有刚才收藏的两条，逐屏截主界面窗口（知乎和小红书各几屏）
+    1. 小红书：把链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"复制全部文字"、"复制全部图文"、右键点图片，检查剪贴板 → 点"收藏"检查收藏文件夹
+    2. 知乎：打开"读取后自动收藏" → 把链接放进剪贴板 → 打开小窗口 → 等识别完 → 不点星星，检查已经自动收藏、正文里有图片位置的标记
+    3. 主界面：打开，检查里面有刚才收藏的两条，逐屏截主界面窗口（知乎和小红书各几屏）；
+       再多选这两条、新建文件夹"测试文件夹"，检查两条都进了这个文件夹
+    4. 右键菜单：弹出来截图
     图片上的文字用哪种识别只记录（每张图片用的识别），不算进通过与否：DeepSeek 余额不足时会退回用 macOS 自带的文字识别
     结果写进 输出文件夹/selftest.json，通过时退出码是 0，否则是 1。
     """
@@ -533,6 +622,10 @@ class SelfTest:
         yield from self.eval(W, "document.querySelector(\"button[title^='复制全部文字']\").click()")
         yield from self.sleep(1)
         R["复制全部文字"] = clipboard_text()[:300]
+        yield from self.eval(W, "document.querySelector(\"button[title^='复制全部图文']\").click()")
+        yield from self.sleep(3)
+        R["小窗口复制全部图文"] = check_rich_clipboard(self.out, "13-复制全部图文-小红书")
+        R["小红书图片数"] = yield from self.eval(W, "document.querySelectorAll('.pic img').length")
         # 右键点第一张图片（发一个 contextmenu 事件），应该直接把图片复制进剪贴板
         yield from self.eval(W, "document.querySelector('.pic img').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); 1")
         yield from self.sleep(1)
@@ -545,7 +638,8 @@ class SelfTest:
         yield from self.popover_top()
         self.screenshot("1-小红书-小窗口.png")
 
-        # 2. 知乎专栏文章
+        # 2. 知乎：先打开"读取后自动收藏"，这条不点星星，应该自己收藏进"未分类"
+        server.write_settings({"auto_save": True})
         copy_text(self.zhihu_link)
         self.app.show()
         R["知乎"] = yield from self.wait_state(400)
@@ -553,8 +647,9 @@ class SelfTest:
         R["知乎全部文字的前 300 字"] = (yield from self.eval(W, "window.allText ? window.allText().slice(0, 300) : ''")) or ""
         yield from self.popover_top()
         self.screenshot("2-知乎-小窗口.png")
-        yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click()")
+        R["知乎星星"] = yield from self.eval(W, "document.querySelector(\"button[title='取消收藏']\") ? '实心（已收藏）' : '空心'")
         yield from self.sleep(3)
+        R["知乎自动收藏了"] = any(server.LIBRARY.glob("zhihu-*/note.json"))
         for path in server.LIBRARY.glob("zhihu-*/note.json"):
             R["知乎正文里的图片标记数"] = json.loads(path.read_text())["desc"].count("[[图片")
 
@@ -580,6 +675,23 @@ class SelfTest:
             yield from self.eval(L, script + "; 1")
             yield from self.sleep(2)
             subprocess.run(["screencapture", "-x", "-o", "-l", str(self.app.library_window.windowNumber()), str(self.out / name)])
+
+        # 主界面里点"复制全部图文"（现在显示的是最后一屏的小红书）
+        yield from self.eval(L, "document.querySelector(\"button[title^='复制全部图文']\").click(); 1")
+        yield from self.sleep(3)
+        R["主界面复制全部图文"] = check_rich_clipboard(self.out, "14-复制全部图文-主界面")
+
+        # 文件夹：点"多选"，选上列表里的两条，点"用选中的 2 条新建文件夹"，输"测试文件夹"按回车
+        yield from self.eval(L, "document.getElementById('selectBtn').click(); document.querySelectorAll('#toc li a').forEach(a => a.click()); 1")
+        yield from self.sleep(1)
+        yield from self.eval(L, "document.querySelector('#folders li.add').click(); 1")
+        yield from self.sleep(1)
+        yield from self.eval(L, "const i = document.querySelector('#folders input'); i.value = '测试文件夹'; i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); 1")
+        yield from self.sleep(2)
+        yield from self.eval(L, "[...document.querySelectorAll('#folders li')].find(li => li.textContent.includes('测试文件夹')).click(); 1")
+        yield from self.sleep(2)
+        subprocess.run(["screencapture", "-x", "-o", "-l", str(self.app.library_window.windowNumber()), str(self.out / "12-主界面-文件夹.png")])
+        R["文件夹"] = server.read_folders()
 
         # 4. 右键菜单：弹出后 1.5 秒截屏，再关掉菜单。
         # 菜单弹出时程序在菜单自己的循环里，普通的定时器不走，所以截屏用一个在所有模式下都走的定时器（NSRunLoopCommonModes）
@@ -607,8 +719,13 @@ class SelfTest:
             and R.get("知乎") == "done"
             and len(R.get("知乎全部文字的前 300 字", "")) > 50
             and (R.get("知乎正文里的图片标记数") or 0) > 0
+            and R.get("知乎自动收藏了")
             and (R.get("主界面里的收藏数") or 0) >= 2
-            and len(R.get("右键菜单", [])) == 5
+            and R.get("小窗口复制全部图文", {}).get("富文本里的图片数") == R.get("小红书图片数")
+            and R.get("小窗口复制全部图文", {}).get("网页格式里的图片数") == R.get("小红书图片数")
+            and (R.get("主界面复制全部图文", {}).get("富文本里的图片数") or 0) > 0
+            and len(R.get("文件夹", {}).get("of", {})) == 2
+            and len(R.get("右键菜单", [])) == 6
         )
         R["结论"] = "通过" if ok else "失败"
         (self.out / "selftest.json").write_text(json.dumps(R, ensure_ascii=False, indent=2))
