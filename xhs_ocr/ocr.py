@@ -9,10 +9,14 @@ read_text(图片的字节) 返回 (这张图上识别出的文字, 用的是哪�
 DeepSeek 返回的文字是空的 → 也用 macOS 自带的文字识别再认一次
 识别完以后，有 key 时再用 DeepSeek 的对话模型把被图片宽度折断的行接回去，见 fix_line_breaks
 
+read_post_texts(一个帖子的所有图片) 是更好的做法：有 key 时把所有图片一次交给 DeepSeek 的对话模型，
+同时认字、接回折断的行、省掉每张图重复的标题；失败时返回 None，由调用的地方改用 read_text 一张一张识别。
+
 API key 先看环境变量 DEEPSEEK_API_KEY（服务器上用这个），再看钥匙串（Mac 上用这个，服务名是 xhs-ocr-deepseek），存法见 README。
 每次识别都重新读一次钥匙串，所以存进 key 以后不用重启。
 """
 
+import base64
 import json
 import logging
 import os
@@ -66,6 +70,78 @@ def read_text(image_bytes: bytes) -> tuple[str, str]:
     if key and text:
         text = fix_line_breaks(text, key)
     return join_after_commas(text), engine
+
+
+POST_BATCH = 10  # 一次最多交给 DeepSeek 几张图片
+
+
+def read_post_texts(images: list[bytes]) -> list[str] | None:
+    """把一个帖子的所有图片按顺序交给 DeepSeek 的对话模型，一次认出每张图上的文字，
+    并且让它同时做两件事：把排版时被折断的行接回去；和前一张图开头重复的标题不再写一遍。
+
+    返回每张图上的文字，张数和 images 一样；没有 key、请求出错、或者返回的张数不对 → 返回 None，
+    调用的地方（xhs_ocr/server.py 的 ocr_text）就改用 read_text 一张一张识别。
+    图片超过 POST_BATCH 张时分几次交，每次 POST_BATCH 张。
+    """
+    key = deepseek_key()
+    if not key or not images:
+        return None
+    texts: list[str] = []
+    for start in range(0, len(images), POST_BATCH):
+        batch = read_post_batch(images[start : start + POST_BATCH], start, key)
+        if batch is None:
+            return None
+        texts += batch
+    return [join_after_commas(t) for t in texts]
+
+
+def to_jpeg_data_url(image_bytes: bytes) -> str:
+    """把图片压成 JPEG（最长边不超过 1600 像素），返回 data:image/jpeg;base64,... 这样的地址，交给 DeepSeek 用。"""
+    image = Image.open(BytesIO(image_bytes)).convert("RGB")
+    image.thumbnail((1600, 1600))
+    buffer = BytesIO()
+    image.save(buffer, "JPEG", quality=88)
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def read_post_batch(images: list[bytes], start: int, key: str) -> list[str] | None:
+    count = len(images)
+    prompt = (
+        f"下面按顺序是一个帖子里的第 {start + 1} 到第 {start + count} 张图片，共 {count} 张。"
+        "请把每张图片上的文字抄出来，规则：\n"
+        "1. 原样照抄，不改字、不加字、不总结、不翻译。\n"
+        "2. 图片排版时一句话被折成几行的，接回成一行；本来就分开的句子、标题、条目（例如\"1.头发\"），各占一行。\n"
+        "3. 每张图开头和前一张图开头重复的标题（例如每张图上都印着的同一个大标题），从第二次出现起不再写。\n"
+        "4. 图片上没有文字，就写空字符串。\n"
+        f'只输出 JSON，不要别的内容，格式：{{"images": ["第 1 张图上的文字", ...]}}，数组里正好 {count} 项，顺序和图片一样。'
+    )
+    content = [{"type": "text", "text": prompt}]
+    for image in images:
+        content.append({"type": "image_url", "image_url": {"url": to_jpeg_data_url(image), "detail": "high"}})
+    try:
+        response = requests.post(
+            DEEPSEEK_CHAT,
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": "deepseek-flash",
+                "messages": [{"role": "user", "content": content}],
+                "thinking": {"type": "disabled"},
+                "temperature": 0,
+                "stream": False,
+            },
+            timeout=240,
+        )
+        body = response.json()
+        answer = body["choices"][0]["message"]["content"]
+        # 模型偶尔会在 JSON 外面包一层 ```json ... ```，取第一个 { 到最后一个 } 之间的部分
+        texts = json.loads(answer[answer.index("{") : answer.rindex("}") + 1])["images"]
+    except Exception as error:
+        logging.warning("把整个帖子的图片交给 DeepSeek 失败，改成一张一张识别：%s %s", error, str(locals().get("body", ""))[:300])
+        return None
+    if not isinstance(texts, list) or len(texts) != count:
+        logging.warning("DeepSeek 返回了 %s 项，图片有 %s 张，对不上，改成一张一张识别", len(texts) if isinstance(texts, list) else "?", count)
+        return None
+    return [str(t).strip() for t in texts]
 
 
 def join_after_commas(text: str) -> str:

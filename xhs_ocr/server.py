@@ -51,7 +51,7 @@ sys.path.insert(0, str(ROOT / "vendor" / "XHS-Downloader"))
 
 from source import XHS  # noqa: E402  （XHS-Downloader 的主类，在 vendor/XHS-Downloader/source 里）
 
-from .ocr import read_text  # noqa: E402
+from .ocr import read_post_texts, read_text  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 # 收藏文件夹：设置了环境变量 XHS_OCR_LIBRARY（服务器上）→ 用它；没设置（Mac 上）→ 用 ~/Library/Application Support/xhs-ocr/library
@@ -207,9 +207,10 @@ async def note(request: NoteRequest):
     NOTES[note_id] = data
     IMAGES[note_id] = images
     TEXTS[note_id] = {}
+    POST_JOBS.pop(note_id, None)  # 同一个帖子重新读取时，图片也重新识别
     while len(NOTES) > KEEP_NOTES:
         oldest = next(iter(NOTES))
-        for cache in (NOTES, IMAGES, TEXTS):
+        for cache in (NOTES, IMAGES, TEXTS, POST_JOBS):
             cache.pop(oldest, None)
 
     return data | {
@@ -304,15 +305,38 @@ async def image(note_id: str, index: int):
     return Response(content, media_type=media_type)
 
 
+# POST_JOBS[帖子 ID] = 把这个帖子所有图片一次交给 DeepSeek 的那个任务；同一个帖子只交一次
+POST_JOBS: dict[str, asyncio.Task] = {}
+
+
 async def ocr_text(note_id: str, index: int) -> str:
-    """第 index 张图片识别过 → 直接返回 TEXTS 里存的文字；没识别过 → 识别，存进 TEXTS 再返回。"""
+    """返回这个帖子第 index 张图片上的文字：
+    TEXTS 里已经有 → 直接返回
+    还没有 → 等"整个帖子的图片一次交给 DeepSeek"这个任务（第一张图的请求来时启动，后面的请求等同一个任务）
+      任务成功 → 每张图的文字都存进了 TEXTS，返回第 index 张
+      任务失败（没有 key、出错、张数对不上） → 这一张单独用 read_text 识别，存进 TEXTS 再返回
+    例子：小窗口同时请求第 0 到第 6 张 → 只发一次请求，7 张图一起交给 DeepSeek，7 个请求都等它
+    """
     cached = TEXTS.setdefault(note_id, {})
+    if index in cached:
+        return cached[index]
+    if note_id not in POST_JOBS:
+        POST_JOBS[note_id] = asyncio.create_task(read_whole_post(note_id))
+    await POST_JOBS[note_id]
     if index not in cached:
         content, _ = get_image(note_id, index)
         text, engine = await asyncio.to_thread(read_text, content)
         ENGINES_USED.append(engine)
         cached[index] = text
     return cached[index]
+
+
+async def read_whole_post(note_id: str):
+    images = [content for content, _ in IMAGES.get(note_id, [])]
+    texts = await asyncio.to_thread(read_post_texts, images)
+    if texts is not None:
+        TEXTS.setdefault(note_id, {}).update(enumerate(texts))
+        ENGINES_USED.extend(["deepseek-整帖"] * len(texts))
 
 
 @app.get("/api/ocr/{note_id}/{index}")
