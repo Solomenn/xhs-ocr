@@ -43,6 +43,9 @@ a:hover{border-bottom-color:var(--accent)}
 #toc li a span{display:block;font-size:11.5px;color:var(--muted);margin-top:1px}
 #toc li a:hover{background:#eceef1}
 #toc li a.cur{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);color:var(--accent)}
+#toc li.dragging{opacity:.4}
+#toc li.drop-before{box-shadow:inset 0 2px 0 var(--accent)}
+#toc li.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
 #toc .cnt{padding:2px 12px 8px;font-size:12px;color:var(--muted)}
 
 /* 正文 */
@@ -168,8 +171,41 @@ function drawToc() {
     a.append(meta);
     a.onclick = () => { show(note.id); document.body.classList.remove("menu"); };
     li.append(a);
+    makeDraggable(li, note.id);
     toc.append(li);
   }
+}
+
+// 拖动左边列表里的帖子手动排序：拖到另一条上面松手 → 放到那一条的前面（拖到它的下半部分 → 放到它后面）。
+// 在"小红书"或"知乎"分类、或者搜索结果里拖也可以：只移动被拖的那一条，其余帖子在全部收藏里的先后不变。
+// 松手后把全部收藏的新顺序发给 /api/library-order 保存，下次打开还是这个顺序。
+let dragging = null;  // 正在拖的帖子 ID
+function makeDraggable(li, id) {
+  li.draggable = true;
+  li.addEventListener("dragstart", (e) => { dragging = id; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; });
+  li.addEventListener("dragend", () => { dragging = null; li.classList.remove("dragging"); toc.querySelectorAll(".drop-before, .drop-after").forEach((x) => x.classList.remove("drop-before", "drop-after")); });
+  li.addEventListener("dragover", (e) => {
+    if (!dragging || dragging === id) return;
+    e.preventDefault();
+    const after = e.offsetY > li.offsetHeight / 2;
+    li.classList.toggle("drop-after", after);
+    li.classList.toggle("drop-before", !after);
+  });
+  li.addEventListener("dragleave", () => li.classList.remove("drop-before", "drop-after"));
+  li.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    if (!dragging || dragging === id) return;
+    const after = li.classList.contains("drop-after");
+    const moved = notes.find((n) => n.id === dragging);
+    notes = notes.filter((n) => n.id !== dragging);
+    notes.splice(notes.findIndex((n) => n.id === id) + (after ? 1 : 0), 0, moved);
+    drawToc();
+    await fetch("/api/library-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: notes.map((n) => n.id) }),
+    });
+  });
 }
 
 // 顶栏右边的图标按钮

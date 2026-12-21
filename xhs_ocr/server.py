@@ -13,7 +13,8 @@ GET    /api/ocr/{id}/{i}   识别 IMAGES 里第 i 张图片上的文字，返回
 收藏（存在 LIBRARY/帖子 ID/ 里：note.json 加上每张图片的文件；LIBRARY 在哪见下面的 LIBRARY）
 POST   /api/library/{id}   收藏 IMAGES 里的这条帖子；还没识别的图片先识别完再存
 DELETE /api/library/{id}   取消收藏，删掉这个文件夹
-GET    /api/library        返回所有收藏，最新收藏的在前
+GET    /api/library        返回所有收藏，按左边列表里的顺序（手动拖动排过的按手动顺序，其余最新收藏的在前）
+POST   /api/library-order  存手动排的顺序
 GET    /lib/{id}/{文件名}  返回收藏里的一张图片
 
 密码（只在设置了环境变量 XHS_OCR_PASSWORD 时起作用，见下面的 require_login）
@@ -413,9 +414,38 @@ async def library():
         record["texts"] = [i["text"] for i in record["images"]]
         record["images"] = [f"/lib/{record['id']}/{i['file']}" for i in record["images"]]
         notes.append(record)
-    # 最新收藏的在前；saved_at 只精确到分钟，同一分钟收藏的几条再按 note.json 写入的时间排
+    # 先按收藏时间排，最新收藏的在前；saved_at 只精确到分钟，同一分钟收藏的几条再按 note.json 写入的时间排
     notes.sort(key=lambda r: (r["saved_at"], (LIBRARY / r["id"] / "note.json").stat().st_mtime), reverse=True)
+    # 再按手动排的顺序（ORDER_FILE）排：
+    #   在 ORDER_FILE 里的帖子 → 按 ORDER_FILE 里的先后
+    #   不在 ORDER_FILE 里的帖子（手动排序以后新收藏的） → 放在最前面，之间仍是最新收藏的在前
+    order = read_order()
+    position = {note_id: i for i, note_id in enumerate(order)}
+    notes.sort(key=lambda r: (r["id"] in position, position.get(r["id"], 0)))
     return notes
+
+
+# 手动排的顺序：主界面左边列表里拖动帖子以后，页面把整张列表的帖子 ID 按新顺序发过来，存在这个文件里
+ORDER_FILE = LIBRARY / "order.json"
+
+
+def read_order() -> list[str]:
+    try:
+        return json.loads(ORDER_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+class OrderRequest(BaseModel):
+    ids: list[str]
+
+
+@app.post("/api/library-order")
+async def save_order(request: OrderRequest):
+    """存手动排的顺序。传入 ids：所有收藏的帖子 ID，按左边列表里从上到下的顺序。"""
+    LIBRARY.mkdir(parents=True, exist_ok=True)
+    ORDER_FILE.write_text(json.dumps(request.ids, ensure_ascii=False))
+    return {"saved": True}
 
 
 @app.get("/lib/{note_id}/{name}")
