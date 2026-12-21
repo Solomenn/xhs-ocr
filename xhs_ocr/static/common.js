@@ -73,6 +73,22 @@ function ocrText(text) {
   return (text || "").replace(/\n\s*\n+/g, "\n").trim();
 }
 
+// 每张图开头和前一张图开头一样的几行（例如每张图上都印着的标题"女生去土味的 / 6个习惯"）只在第一张图显示。
+// texts：每张图识别出的文字（已经过 ocrText）；返回去掉重复开头之后的文字，张数不变。
+// 例子：第 1 张 "女生去土味的\n6个习惯\n1.头发\n……"，第 2 张 "女生去土味的\n6个习惯\n2.穿搭\n……"
+//      → 第 2 张显示成 "2.穿搭\n……"；比较时用的是前一张原来的文字，所以第 3 张也照样去掉
+// 一张图的文字全部和前一张开头一样时，至少留最后一行，不会整张变空
+function dropRepeatedHeads(texts) {
+  return texts.map((text, i) => {
+    if (i === 0 || !text) return text;
+    const prev = (texts[i - 1] || "").split("\n");
+    const cur = text.split("\n");
+    let same = 0;
+    while (same < cur.length - 1 && same < prev.length && cur[same].trim() === prev[same].trim()) same++;
+    return cur.slice(same).join("\n");
+  });
+}
+
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。

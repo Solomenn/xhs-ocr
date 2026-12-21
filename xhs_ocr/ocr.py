@@ -7,6 +7,7 @@ read_text(图片的字节) 返回 (这张图上识别出的文字, 用的是哪�
 没存 key，或者 DeepSeek 返回出错 → 用 macOS 自带的文字识别，在本机完成（不是 Mac 时返回空文字）
   （和"照片"里长按选中图上文字是同一套）
 DeepSeek 返回的文字是空的 → 也用 macOS 自带的文字识别再认一次
+识别完以后，有 key 时再用 DeepSeek 的对话模型把被图片宽度折断的行接回去，见 fix_line_breaks
 
 API key 先看环境变量 DEEPSEEK_API_KEY（服务器上用这个），再看钥匙串（Mac 上用这个，服务名是 xhs-ocr-deepseek），存法见 README。
 每次识别都重新读一次钥匙串，所以存进 key 以后不用重启。
@@ -26,6 +27,7 @@ from PIL import Image
 
 LANGUAGES = ["zh-Hans", "en-US"]
 DEEPSEEK_OCR = "https://api.deepseek.com/v1/tools/ocr"
+DEEPSEEK_CHAT = "https://api.deepseek.com/chat/completions"
 KEYCHAIN_SERVICE = "xhs-ocr-deepseek"
 
 # macOS 自带的文字识别一次只识别一张：它本身会用满多个核，同时识别几张不会更快
@@ -48,16 +50,59 @@ def deepseek_key() -> str:
 
 
 def read_text(image_bytes: bytes) -> tuple[str, str]:
-    if key := deepseek_key():
+    key = deepseek_key()
+    text, engine = "", "macos"
+    if key:
         try:
-            text = read_text_deepseek(image_bytes, key)
-            if text:
-                return text, "deepseek"
-            logging.warning("DeepSeek 返回的文字是空的，改用 macOS 自带的文字识别再认一次")
+            text, engine = read_text_deepseek(image_bytes, key), "deepseek"
+            if not text:
+                logging.warning("DeepSeek 返回的文字是空的，改用 macOS 自带的文字识别再认一次")
         except Exception as error:
             logging.warning("DeepSeek 识别失败，改用 macOS 自带的文字识别：%s", error)
-    with LOCAL_LOCK:
-        return read_text_local(image_bytes), "macos"
+    if not text:
+        with LOCAL_LOCK:
+            text, engine = read_text_local(image_bytes), "macos"
+    # 有 key 时，再让 DeepSeek 把被图片宽度折断的行接回去（只删换行，不改字）
+    if key and text:
+        text = fix_line_breaks(text, key)
+    return text, engine
+
+
+def fix_line_breaks(text: str, key: str) -> str:
+    """图片排版时一句话常被折成几行，识别出来也是几行（例："上身蓬松衣" / "物搭配清爽干练发型"）。
+    只看文字分不清"被折断的一句话"和"本来就分开的两句话"，所以交给 DeepSeek 的对话模型判断。
+
+    让模型只删换行、不改字；拿回结果后检查：去掉所有空白以后，和原文一字不差 → 用模型的结果；
+    有任何不同（模型改了字、加了字、漏了字），或者请求出错 → 用原文，不冒改错字的风险。
+    """
+    if "\n" not in text:
+        return text
+    prompt = (
+        "下面是从一张图片上识别出的文字。图片排版时，一句话常被折成几行。"
+        "请只做一件事：把被折断的行接回去；本来就分开的句子、标题、条目，保持分行。"
+        "不要改动、增加或删除任何字和标点，只能删除换行。直接输出结果，不要解释。\n\n" + text
+    )
+    try:
+        response = requests.post(
+            DEEPSEEK_CHAT,
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": "deepseek-flash",
+                "messages": [{"role": "user", "content": prompt}],
+                "thinking": {"type": "disabled"},
+                "stream": False,
+            },
+            timeout=60,
+        )
+        fixed = response.json()["choices"][0]["message"]["content"].strip()
+    except Exception as error:
+        logging.warning("让 DeepSeek 接回折断的行失败，用原文：%s", error)
+        return text
+    if re.sub(r"\s", "", fixed) != re.sub(r"\s", "", text):
+        logging.warning("DeepSeek 接行时改了字，用原文")
+        return text
+    logging.info("DeepSeek 接回折断的行：%r → %r", text[:80], fixed[:80])
+    return fixed
 
 
 def read_text_deepseek(image_bytes: bytes, key: str) -> str:

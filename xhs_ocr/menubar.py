@@ -504,7 +504,8 @@ class SelfTest:
             (to_figure.format(3), "6-主界面-知乎-往下.png"),
             (top.format("小红书"), "7-主界面-小红书-开头.png"),
             (to_figure.format(1), "8-主界面-小红书-图片和图上的文字.png"),
-            (to_figure.format(4), "9-主界面-小红书-往下.png"),
+            (to_figure.format(2), "9-主界面-小红书-第3张图.png"),
+            (to_figure.format(4), "10-主界面-小红书-往下.png"),
         ]
         for script, name in screens:
             yield from self.eval(L, script + "; 1")

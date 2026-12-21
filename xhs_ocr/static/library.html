@@ -188,7 +188,7 @@ function figure(note, i) {
   img.alt = `第 ${i + 1} 张图片`;
   pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
   fig.append(pic);
-  const text = ocrText(note.texts[i]);
+  const text = note.shownTexts[i];
   if (!text) return fig;
   const ocr = document.createElement("div");
   ocr.className = "ocr";
@@ -225,8 +225,10 @@ function show(id) {
     art.innerHTML = `<div class="empty">${notes.length ? "在左边选一个收藏。" : "还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。"}</div>`;
     return;
   }
+  // 显示和复制的图上文字：去掉多余空行，再去掉和前一张图开头重复的几行
+  note.shownTexts = dropRepeatedHeads(note.texts.map(ocrText));
   const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
-  const allText = () => [body, ...note.texts.map(ocrText)].filter((t) => t).join("\n\n");
+  const allText = () => [body, ...note.shownTexts].filter((t) => t).join("\n\n");
   if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
   bar.append(
     iconButton(ICON.trash, "取消收藏", async () => {
