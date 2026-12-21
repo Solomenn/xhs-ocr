@@ -95,7 +95,8 @@ async function extract() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ link }),
     });
-    note = await res.json();
+    // 程序出错时返回的不是 JSON，这时显示 HTTP 状态码，不显示 Safari 那句看不懂的报错
+    try { note = await res.json(); } catch { throw new Error(`读取失败（HTTP ${res.status}）`); }
     if (!res.ok) {
       const detail = note.detail || "读取失败";
       if (detail.code === "zhihu_login") {

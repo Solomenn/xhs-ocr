@@ -203,7 +203,7 @@ async def note(request: NoteRequest):
 
     urls = data.pop("image_urls")
     referer = "https://www.zhihu.com/" if data["source"] == "zhihu" else ""
-    images = await asyncio.gather(*(download(u, referer) for u in urls))
+    images = await download_all(urls, referer)
     note_id = data["id"]
     NOTES[note_id] = data
     IMAGES[note_id] = images
@@ -288,9 +288,36 @@ async def download(url: str, referer: str) -> tuple[bytes, str]:
     headers = dict(xhs.manager.blank_headers)
     if referer:
         headers["referer"] = referer
-    response = await xhs.manager.download_client.get(url, headers=headers)
+    response = await xhs.manager.download_client.get(url, headers=headers, timeout=30)
     response.raise_for_status()
     return response.content, response.headers.get("content-type", "image/png")
+
+
+# 同时最多下载 6 张图片：一篇知乎文章有几十张图时，一起下载会让单张图片等太久而超时
+DOWNLOAD_SLOTS = asyncio.Semaphore(6)
+
+
+async def download_all(urls: list[str], referer: str) -> list[tuple[bytes, str]]:
+    """下载一个帖子的所有图片，按 urls 的顺序返回。
+    每张图片最多下载 3 次：
+      某次成功 → 用这次的结果
+      3 次都失败 → 停下，告诉用户第几张图片没下载下来
+    例子：一篇知乎文章有 32 张图片 → 每次最多 6 张同时下载；第 20 张第一次超时 → 再下载一次，成功就继续
+    """
+
+    async def one(index: int, url: str) -> tuple[bytes, str]:
+        async with DOWNLOAD_SLOTS:
+            for attempt in range(3):
+                try:
+                    return await download(url, referer)
+                except Exception:
+                    if attempt == 2:
+                        raise HTTPException(
+                            502, f"第 {index + 1} 张图片下载了 3 次都没成功，请过一会儿再读取一次。"
+                        )
+                    await asyncio.sleep(1)
+
+    return await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))
 
 
 def get_image(note_id: str, index: int) -> tuple[bytes, str]:
