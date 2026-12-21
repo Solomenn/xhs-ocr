@@ -197,9 +197,14 @@ async def require_login(request: Request, call_next):
     return RedirectResponse("/login?next=" + urllib.parse.quote(target, safe=""), status_code=303)
 
 
+# 页面、脚本、样式不缓存：Mac 应用更新后 WebView 还留着旧版本的 common.js，
+# 新页面配旧脚本会报错（收藏页空白、图标显示成 undefined）
+NO_CACHE = {"Cache-Control": "no-store"}
+
+
 @app.get("/login")
 async def login_page():
-    return FileResponse(STATIC / "login.html")
+    return FileResponse(STATIC / "login.html", headers=NO_CACHE)
 
 
 @app.post("/login")
@@ -223,33 +228,33 @@ class NoteRequest(BaseModel):
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
 
 @app.get("/library.html")
 async def library_page():
-    return FileResponse(STATIC / "library.html")
+    return FileResponse(STATIC / "library.html", headers=NO_CACHE)
 
 
 @app.get("/common.js")
 async def common_js():
-    return FileResponse(STATIC / "common.js", media_type="text/javascript")
+    return FileResponse(STATIC / "common.js", media_type="text/javascript", headers=NO_CACHE)
 
 
 @app.get("/common.css")
 async def common_css():
-    return FileResponse(STATIC / "common.css", media_type="text/css")
+    return FileResponse(STATIC / "common.css", media_type="text/css", headers=NO_CACHE)
 
 
 # iPhone "添加到主屏幕" 用的图标和说明
 @app.get("/icon.png")
 async def icon():
-    return FileResponse(STATIC / "icon.png", media_type="image/png")
+    return FileResponse(STATIC / "icon.png", media_type="image/png", headers=NO_CACHE)
 
 
 @app.get("/manifest.json")
 async def manifest():
-    return FileResponse(STATIC / "manifest.json", media_type="application/manifest+json")
+    return FileResponse(STATIC / "manifest.json", media_type="application/manifest+json", headers=NO_CACHE)
 
 
 @app.post("/api/note")
@@ -471,7 +476,7 @@ def zhihu_browser():
 @app.get("/zhihu/login")
 async def zhihu_login_page():
     zhihu_browser()
-    return FileResponse(STATIC / "zhihu-login.html")
+    return FileResponse(STATIC / "zhihu-login.html", headers=NO_CACHE)
 
 
 @app.get("/zhihu/login.png")
