@@ -62,4 +62,4 @@ jobs:
         run: |
           gh release delete mac-app --yes --cleanup-tag 2>/dev/null || true
           cp "dist/图文提取.zip" dist/xhs-ocr-mac.zip  # Releases 里的文件名不能有中文，有中文会变成 default.zip
-          gh release create mac-app dist/xhs-ocr-mac.zip --title "Mac 应用" --notes "下载 xhs-ocr-mac.zip，解压后把 图文提取.app 拖进"应用程序"文件夹。第一次打开：右键点它 → 打开。"
+          gh release create mac-app dist/xhs-ocr-mac.zip --title "Mac 应用" --notes "下载 xhs-ocr-mac.zip，解压后把 图文提取.app 拖进「应用程序」文件夹。第一次打开时 macOS 会拦下：打开「系统设置 → 隐私与安全性」，往下找到「仍要打开」点一下。"
