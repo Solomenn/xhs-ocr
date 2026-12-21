@@ -6,7 +6,9 @@
 
 ## 安装（只做一次）
 
-在终端里运行：
+**下载应用（推荐）**：在 [Releases](https://github.com/Solomenn/xhs-ocr/releases/tag/mac-app) 下载 xhs-ocr-mac.zip，解压后把 图文提取.app 拖进「应用程序」文件夹，双击打开，菜单栏出现图标。第一次打开时 macOS 会拦下：打开「系统设置 → 隐私与安全性」，往下找到「仍要打开」点一下。以前用 启动.command 装过的，先双击 卸载.command，不然两个会抢同一个端口。
+
+**从源代码运行**：在终端里运行：
 
 ```bash
 git clone --recursive https://github.com/Solomenn/xhs-ocr ~/xhs-ocr
@@ -14,7 +16,7 @@ git clone --recursive https://github.com/Solomenn/xhs-ocr ~/xhs-ocr
 
 ## 存 DeepSeek 的 API key（只做一次）
 
-在终端里运行下面这行，按提示粘贴 key（输入时不显示，要粘贴两次）。key 存进 macOS 的钥匙串，不会写进任何文件：
+右键点菜单栏图标 →「DeepSeek API key」，在弹出的框里粘贴 key，点「保存」。也可以在终端里运行下面这行，按提示粘贴 key（输入时不显示，要粘贴两次）。key 存进 macOS 的钥匙串，不会写进任何文件：
 
 ```bash
 security add-generic-password -U -s xhs-ocr-deepseek -a deepseek -w
