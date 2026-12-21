@@ -1,0 +1,243 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2870
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fnil\fcharset0 HelveticaNeue-Bold;\f1\fnil\fcharset0 HelveticaNeue;\f2\fswiss\fcharset0 Helvetica;
+}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\pard\tx560\tx1120\tx1680\tx2240\tx2800\tx3360\tx3920\tx4480\tx5040\tx5600\tx6160\tx6720\pardirnatural\partightenfactor0
+
+\f0\b\fs40 \cf0 LeetCode\uc0\u22914 \u20309 \u36716 ACM\u27169 \u24335 \u65311 \u65288 \u19979 \u31687 \u65289 \
+\
+
+\f1\b0\fs28 \uc0\u25215 \u25509 \u19978 \u31687 \u65292 \u30456 \u20449 \u22823 \u23478 \u37117 \u26377 \u36825 \u31181 \u28902 \u24700 \u65292 \u21047 LeetCode\u21047 \u24471 \u24456 \u39034 \u25163 \u65292  \u19968 \u21040 \u38754 \u35797 \u20889 ACM\u27169 \u24335 \u30340 \u31639 \u27861 \u39064 \u30452 \u25509 \u21345 \u22771 \u12290  \u26680 \u24515 \u31639 \u27861 \u36923 \u36753 \u27809 \u21464 \u65292 \u20294 \u36755 \u20837 \u36755 \u20986 \u20889 \u27861 \u23436 \u20840 \u19981 \u19968 \u26679 \u65292  \u24456 \u23481 \u26131 \u20986 \u29616 \u36816 \u34892 \u25253 \u38169 \u12290 \
+\
+\uc0\u37325 \u28857 \u23601 \u26159 \u36755 \u20837 \u36755 \u20986 \u65292 \u21047 \u39064 \u21487 \u20197 \u20381 \u26087 \u29992 LeetCode\u65292 \u22914 \u26524 \u35201 \u39564 \u35777 \u36755 \u20837 \u36755 \u20986 \u30340 ACM\u27169 \u24335 \u65292 \u21487 \u20197 \u32771 \u34385 \u22312 \u26412 \u22320 IDE\u36816 \u34892 \u12290 #LeetCode\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片4.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+LeetCode\uc0\u22914 \u20309 \u36716 ACM \u27169 \u24335 \u65311 \
+\uc0\u65288 \u19979 \u31687 \u65289 \u65306 \u26632 \u22534  + \u30697 \u38453 \u32593 \u26684  + \u22270 \u35770  + \u22238 \u28335  + \u20108 \u20998  + \u22353 \u28857 \u36895 \u26597 \
+5. \uc0\u26632  / \u38431 \u21015  / \u22534 \
+5.1 \uc0\u38656 \u35201 \u34917 \u20805 \u30340 \
+import heapq\
+from collections import deque, Counter, defaultdict\
+# \uc0\u22823 \u39030 \u22534 \u65288 Python \u21482 \u26377 \u23567 \u39030 \u22534 \u65292 \u21462 \u36127 \u65289 \
+max_heap = []\
+heapq.heappush(max_heap, -x)\
+# \uc0\u23545 \u20108 \u20803 \u32452 \u25490 \u24207 \u30340 \u22534 \u65306 (key, val) \u33258 \u21160 \u25353  key \u25490 \
+heapq.heappush(h, (freq, num))\
+# \uc0\u21333 \u35843 \u26632 /\u21333 \u35843 \u38431 \u21015 \u65306 \u26080 \u39069 \u22806  IO\u65292 \u30452 \u25509 \u29992 \u25968 \u32452 \
+01 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片6.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+5.2 Hot100 \uc0\u23545 \u24212 \u39064 \u30446 \
+\uc0\u26377 \u25928 \u25324 \u21495 \u65288 20\u65289 \u65306 \u23383 \u31526 \u20018 \u36755 \u20837  + bool\u65288 \u27880 \u24847 \u36755 \u20986  true/false \u36824 \u26159  1/0\u65289 \
+\uc0\u26368 \u23567 \u26632 \u65288 155\u65289 \u65306 \u25351 \u20196 \u22411 \u36755 \u20837 \u65306 \u35835  n \u26465  op + \u21442 \u25968 \u65292 \u36880 \u26465 \u25191 \u34892 \u24182 \u25910 \u38598 \u36755 \u20986 \
+\uc0\u23383 \u31526 \u20018 \u35299 \u30721 \u65288 394\u65289 \u65306 \u23383 \u31526 \u20018 \u36755 \u20837  + \u23383 \u31526 \u20018 \u36755 \u20986 \
+\uc0\u27599 \u26085 \u28201 \u24230 \u65288 739\u65289 \u65306 \u25968 \u32452  + \u25968 \u32452 \u36755 \u20986 \
+\uc0\u26609 \u29366 \u22270 \u20013 \u26368 \u22823 \u30697 \u24418 \u65288 84\u65289 \u65306 \u25968 \u32452  + int\
+\uc0\u25968 \u32452 \u20013 \u31532  K \u22823 \u65288 215\u65289 \u65306 \u25968 \u32452  + k + int\u65288 heapq.nlargest \u25110 \u25163 \u20889 \u22534 \u65289 \
+\uc0\u21069  K \u20010 \u39640 \u39057 \u20803 \u32032 \u65288 347\u65289 \u65306 \u25968 \u32452  + k + \u25968 \u32452 \u36755 \u20986 \u65288 Counter + \u22534 \u65289 \
+\uc0\u28369 \u21160 \u31383 \u21475 \u26368 \u22823 \u20540 \u65288 239\u65289 \u65306 \u25968 \u32452  + k + \u25968 \u32452 \u36755 \u20986 \
+\uc0\u25968 \u25454 \u27969 \u30340 \u20013 \u20301 \u25968 \u65288 295\u65289 \u65306 \u25351 \u20196 \u22411 \u36755 \u20837 \u65288 addNum / findMedian\u65289 \u65292 \u36755 \u20986 \u24102 \u28014 \u28857  \u8594  f"\{x:.5f\}"\
+02 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片8.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+6. \uc0\u30697 \u38453  / \u32593 \u26684 \u65288 DFS\'b7BFS\'b7DP\u65289 \
+6.1 \uc0\u36755 \u20837 \u35299 \u26512 \
+# \uc0\u9312  n \u34892  m \u21015 \u25972 \u25968 \
+n, m = map(int, input().split())\
+grid = [list(map(int, input().split())) for _ in range(n)]\
+# \uc0\u9313  \u23383 \u31526 \u32593 \u26684 \u65288 \u27599 \u34892 \u19968 \u20010 \u23383 \u31526 \u20018 \u65292 \u22914 \u23707 \u23679 \u25968 \u37327  '1'/'0'\u65289 \
+n, m = map(int, input().split())\
+grid = [list(input().strip()) for _ in range(n)]\
+# \uc0\u9314  \u21482 \u32473  n\u65288 \u26041 \u38453 \u65289 \
+grid = [list(map(int, input().split())) for _ in range(n)]\
+# \uc0\u9315  \u20108 \u32500 \u25968 \u32452 \u24102 \u25324 \u21495  LeetCode \u39118 \u26684 \
+grid = ast.literal_eval(input().strip())\
+6.2 \uc0\u36755 \u20986 \u34917 \u20805 \
+print(res) # \uc0\u26631 \u37327 \
+for row in res: print(' '.join(map(str, row))) # \uc0\u30697 \u38453 \u36880 \u34892 \u36755 \u20986 \
+03 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片10.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+6.3 Hot100 \uc0\u23545 \u24212 \u39064 \u30446 \
+\uc0\u23707 \u23679 \u25968 \u37327 \u65288 200\u65289 \u65306 \u23383 \u31526 \u32593 \u26684 \u35299 \u26512  + int\u65307 \u36882 \u24402  DFS \u38656 \u35843  limit\u65292 \u25110 \u20889  BFS \u38450 \u29190 \u26632 \
+\uc0\u33104 \u28866 \u30340 \u27224 \u23376 \u65288 994\u65289 \u65306 \u23383 \u31526 \u32593 \u26684  + int\u65288 BFS \u22810 \u28304 \u65289 \
+\uc0\u35838 \u31243 \u34920  I/II\u65288 207/210\u65289 \u65306 \u36793 \u21015 \u34920 \u36755 \u20837 \u65288 \u35265 \u31532  7 \u33410 \u65289 + \u25968 \u32452 /bool\
+\uc0\u19981 \u21516 \u36335 \u24452  / \u26368 \u23567 \u36335 \u24452 \u21644 \u65288 62/64\u65289 \u65306 \u34892 \u21015 \u36755 \u20837  + int\
+\uc0\u30697 \u38453 \u32622 \u38646 \u65288 73\u65289 \u65306 \u21407 \u22320 \u20462 \u25913 \u65292 \u38656 \u33258 \u24049 \u25171 \u21360 \u30697 \u38453 \
+\uc0\u26059 \u36716 \u22270 \u20687 \u65288 48\u65289 \u65306 \u21407 \u22320 \u20462 \u25913  \u8594  \u25171 \u21360 \u30697 \u38453 \
+\uc0\u34746 \u26059 \u30697 \u38453 \u65288 54\u65289 \u65306 \u30697 \u38453  \u8594  \u25968 \u32452 \u36755 \u20986 \
+\uc0\u21333 \u35789 \u25628 \u32034 \u65288 79\u65289 \u65306 \u23383 \u31526 \u32593 \u26684  + \u23383 \u31526 \u20018  + bool\
+\uc0\u25628 \u32034 \u20108 \u32500 \u30697 \u38453  II\u65288 240\u65289 \u65306 \u30697 \u38453  + target + bool\
+\uc0\u26368 \u38271 \u22238 \u25991 \u23376 \u20018 \u65288 5\u65289 \u65306 \u23383 \u31526 \u20018  + \u23383 \u31526 \u20018 \u65288 \u26080 \u39069 \u22806 \u32467 \u26500 \u65289 \
+\uc0\u26368 \u38271 \u36882 \u22686 \u23376 \u24207 \u21015 \u65288 300\u65289 \u65306 \u25968 \u32452  + int\
+\uc0\u38646 \u38065 \u20817 \u25442 \u65288 322\u65289 \u65306 \u25968 \u32452  + amount + int\u65288 amount \u25442 \u34892 \u25110 \u21516 \u34892 \u30475 \u39064 \u30446 \u65289 \
+\uc0\u21333 \u35789 \u25286 \u20998 \u65288 139\u65289 \u65306 \u23383 \u31526 \u20018  + \u35789 \u20856 \u65288 \u22810 \u34892 \u65289 + bool\
+\uc0\u25171 \u23478 \u21163 \u33293  I/II\u65288 198/213\u65289 \u65306 \u25968 \u32452  + int\
+04 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片12.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+\uc0\u26472 \u36745 \u19977 \u35282 \u65288 118\u65289 \u65306 int n \u8594  \u20108 \u32500 \u25968 \u32452 \u36880 \u34892 \u36755 \u20986 \
+\uc0\u25509 \u38632 \u27700 \u65288 42\u65289 \u65306 \u25968 \u32452  + int\
+\uc0\u30427 \u26368 \u22810 \u27700 \u30340 \u23481 \u22120 \u65288 11\u65289 \u65306 \u25968 \u32452  + int\
+05 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片14.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+7. \uc0\u22270 \u35770 \u65288 Hot100 \u37324 \u21482 \u26377 \u35838 \u31243 \u34920 \u65289 \
+# \uc0\u36755 \u20837 \u65306 n\u65288 \u33410 \u28857 \u25968 \u65289 m\u65288 \u36793 \u25968 \u65289 \u65292 \u21518 \u25509  m \u34892  "u v" \u25110  "u v w"\
+n, m = map(int, input().split())\
+adj = [[] for _ in range(n + 1)]\
+for _ in range(m):\
+    u, v = map(int, input().split())\
+    adj[u].append(v)      # \uc0\u26377 \u21521 \
+    # adj[v].append(u)      # \uc0\u26080 \u21521 \u20877 \u21152 \u36825 \u26465 \
+# \uc0\u24102 \u26435 \u22270 \
+adjw = [[] for _ in range(n + 1)]\
+for _ in range(m):\
+    u, v, w = map(int, input().split())\
+    adjw[u].append((v, w))\
+# \uc0\u37051 \u25509 \u30697 \u38453 \u36755 \u20837 \u65288 n \u34892  n \u21015 \u65289 \
+mat = [list(map(int, input().split())) for _ in range(n)]\
+\uc0\u24517 \u39035 \u39069 \u22806 \u20934 \u22791 \u30340  2 \u20010 \u27169 \u26495 \u65288 \u35838 \u31243 \u34920 /\u36830 \u36890 \u24615 \u38382 \u39064 \u20250 \u29992 \u21040 \u65289 \u65306 \
+# \uc0\u24182 \u26597 \u38598 \
+parent = list(range(n + 1))\
+06 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片16.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+def find(x):\
+while parent[x] != x:\
+parent[x] = parent[parent[x]]\
+x = parent[x]\
+return x\
+def union(a, b):\
+ra, rb = find(a), find(b)\
+if ra != rb: parent[ra] = rb\
+# \uc0\u25299 \u25169 \u25490 \u24207 \u65288 \u35838 \u31243 \u34920  207/210\u65289 \
+from collections import deque\
+indeg = [0] * n\
+for u in range(n):\
+for v in adj[u]: indeg[v] += 1\
+q = deque([i for i in range(n) if indeg[i] == 0])\
+order = []\
+while q:\
+u = q.popleft(); order.append(u)\
+for v in adj[u]:\
+indeg[v] -= 1\
+if indeg[v] == 0: q.append(v)\
+print(order if len(order) == n else []) # 210 \uc0\u36755 \u20986 \u39034 \u24207 \u65292 207 \u36755 \u20986  bool\
+07 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片18.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+8. \uc0\u22238 \u28335  / \u23376 \u38598  / \u25490 \u21015  / \u32452 \u21512 \
+# \uc0\u36755 \u20837 \u24120 \u35265 \u20004 \u31181 \u65306 \u19968 \u34892 \u25968 \u32452 \u65307 \u25110 \u20004 \u20010 \u25968  n\u12289 k\
+nums = list(map(int, input().split()))\
+n, k = map(int, input().split())\
+# \uc0\u36755 \u20986 \u20108 \u32500 \u21015 \u34920 \
+print(res) # [[1,2],[1,3]] \uc0\u24418 \u24335 \
+for row in res: print(' '.join(map(str, row))) # \uc0\u36880 \u34892 \u36755 \u20986 \u65292 \u37096 \u20998  OJ \u35201 \u27714 \u36825 \u31181 \
+Hot100 \uc0\u23545 \u24212 \u39064 \u30446 \
+\uc0\u20840 \u25490 \u21015 \u65288 46\u65289 \u65306 \u25968 \u32452  \u8594  \u20108 \u32500 \u36755 \u20986 \
+\uc0\u23376 \u38598 \u65288 78\u65289 \u65306 \u25968 \u32452  \u8594  \u20108 \u32500 \u36755 \u20986 \u65288 \u21547 \u31354 \u38598  []\u65292 \u26684 \u24335 \u35201 \u23545 \u65289 \
+\uc0\u32452 \u21512 \u24635 \u21644 \u65288 39\u65289 \u65306 \u25968 \u32452  + target \u8594  \u20108 \u32500 \
+\uc0\u30005 \u35805 \u21495 \u30721 \u23383 \u27597 \u32452 \u21512 \u65288 17\u65289 \u65306 \u25968 \u23383 \u23383 \u31526 \u20018  \u8594  \u23383 \u31526 \u20018 \u25968 \u32452 \u36755 \u20986 \
+\uc0\u25324 \u21495 \u29983 \u25104 \u65288 22\u65289 \u65306 int n \u8594  \u23383 \u31526 \u20018 \u25968 \u32452 \
+\uc0\u20998 \u21106 \u22238 \u25991 \u20018 \u65288 131\u65289 \u65306 \u23383 \u31526 \u20018  \u8594  \u20108 \u32500 \u25968 \u32452 \
+N \uc0\u30343 \u21518 \u65288 51\u65289 \u65306 int n \u8594  \u26827 \u30424 \u30697 \u38453 \u36880 \u34892 \u25171 \u21360 \u65288 . \u21644  Q\u65289 \
+08 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片20.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+9. \uc0\u20108 \u20998  / \u25968 \u23398  / \u20301 \u36816 \u31639 \u65288 IO \u26368 \u31616 \u65289 \
+# \uc0\u36825 \u20123 \u26495 \u22359 \u20960 \u20046 \u19981 \u29992 \u21152 \u32467 \u26500 \u65292 \u21482 \u38656 \u35835 \u20540  + \u25171 \u21360 \
+n, target = map(int, input().split())\
+nums = list(map(int, input().split()))\
+print(Solution().search(nums, target))\
+\uc0\u23545 \u24212  Hot100\u65306 33/34/153/4\u65288 \u20108 \u20998 \u65289 \u12289 136/169/461\u65288 \u20301 \u36816 \u31639 /\u25968 \u23398 \u65289 \u12289 7/9\u65288 \u25968 \u23383 \u21453 \u36716 \u65289 \u12289 70/509\u65288 DP \u22522 \u30784 \u65289 \u12289 287\u65288 \u29615 \u26816 \u27979 \u65289 \u12290 \
+\uc0\u21807 \u19968 \u34917 \u20805 \u28857 \u65306 \
+\uc0\u36755 \u20986 \u24067 \u23572  \u8594  \u30830 \u35748  OJ \u35201  true/false \u36824 \u26159  True/False \u36824 \u26159  1/0\
+\uc0\u28014 \u28857 \u31572 \u26696  \u8594  print(f"\{ans:.6f\}")\u65292 \u25110 \u25353 \u39064 \u30446 \u35201 \u27714  round\
+09 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片22.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+10. \uc0\u39640 \u39057 \u22353 \u28857  Checklist\u65288 \u32771 \u21069 \u24517 \u32972 \u65289 \
+1. \uc0\u21407 \u22320 \u20462 \u25913 \u39064 \u24517 \u39035 \u33258 \u24049 \u25171 \u21360 \u32467 \u26524 \u65306 189 \u36718 \u36716 \u25968 \u32452 \u12289 283 \u31227 \u21160 \u38646 \u12289 88 \u21512 \u24182 \u25968 \u32452 \u12289 73 \u30697 \u38453 \u32622 \u38646 \u12289 48 \u26059 \u36716 \u22270 \u20687 \u12289 26/27 \u21435 \u37325  \'97\'97 LC \u36820 \u22238  None\u65292 ACM \u24517 \u39035 \u36755 \u20986 \u12290 \
+2. \uc0\u36882 \u24402 \u28145 \u24230 \u65306 sys.setrecursionlimit(100000)\u65292 DFS \u39064 \u65288 200 \u23707 \u23679 \u12289 124\u12289 543\u65289 \u24517 \u21152 \u12290 \
+3. \uc0\u22810 \u32452 \u27979 \u35797 \u29992 \u20363 \u65306 while True: try: ... except EOFError: break\u65292 \u25110 \u21028 \u26029 \u31354 \u34892 \u12290 \
+4. null / -1 / # \uc0\u19977 \u31181 \u31354 \u33410 \u28857 \u20889 \u27861  \u35201 \u33021 \u35782 \u21035 \u12290 \
+5. \uc0\u23383 \u31526 \u20018 \u24341 \u21495 \u65306 s = input().strip().strip(""")\u12290 \
+6. \uc0\u36755 \u20986 \u20998 \u38548 \u31526 \u65306 \u31354 \u26684  or \u36887 \u21495 \u65292 \u34892 \u26411 \u19981 \u35201 \u22810 \u31354 \u26684 \u65288 \u37096 \u20998  OJ \u20005 \u26684 \u21028 \u65289 \u12290 \
+7. \uc0\u20108 \u32500 \u36755 \u20986 \u26684 \u24335 \u65306 print(res)\u65288 Python \u21407 \u29983  [[...]]\u65289 vs \u36880 \u34892  ''.join\u65292 \u20808 \u30475 \u26679 \u20363 \u12290 \
+8. \uc0\u22823 \u36755 \u20837 \u25552 \u36895 \u65306 \u29992  sys.stdin.read().split() \u19968 \u27425 \u35835 \u65292 \u21035 \u29992  input() \u24490 \u29615 \u20960 \u21313 \u19975 \u27425 \u12290 \
+9. \uc0\u36820 \u22238 \u20540 \u30340 \u31867 \u22411 \u36716 \u25442 \u65306 \u26641 \u39064 \u36820 \u22238  TreeNode \u8594  \u24517 \u39035 \u36716 \u25104 \u25968 \u32452 \u65307 \u38142 \u34920 \u39064 \u36820 \u22238  ListNode \u8594  \u24517 \u39035 \u36716 \u25104 \u25968 \u32452 \u12290 \
+10. LRU / \uc0\u26368 \u23567 \u26632  / \u20013 \u20301 \u25968  \u36825 \u31867 \u12300 \u25351 \u20196 \u22411 \u12301 \u39064 \u65292 \u36755 \u20986 \u26159  null + \u32467 \
+10 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片24.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+\uc0\u26524 \u30340 \u25968 \u32452 \u65292 \u26684 \u24335 \u26368 \u26131 \u38169 \u65292 \u21153 \u24517 \u20808 \u30475 \u26679 \u20363 \u12290 \
+11 / 12\
+\
+
+\f2\fs24 {{\NeXTGraphic 图片26.jpg \width9615 \height12820 \appleattachmentpadding0 \appleembedtype0 \appleaqc
+}�}
+\f1\fs28 \
+\
+11. \uc0\u19968 \u39029 \u36895 \u26597 \u65288 \u31896 \u36827 \u35760 \u24518 \u37324 \u65289 \
+import sys, heapq, ast\
+from collections import deque, Counter, defaultdict\
+from typing import List, Optional\
+sys.setrecursionlimit(100000)\
+# \uc0\u35835 \
+n = int(input())\
+nums = list(map(int, input().split()))\
+a, b = map(int, input().split())\
+grid = [list(map(int, input().split())) for _ in range(n)]\
+# \uc0\u38142 \u34920 \u65306 build_list(vals) / list_to_arr(head)\
+# \uc0\u26641 \u65306 build_tree(vals) / level_print(root) / inorder(root, out)\
+# \uc0\u22270 \u65306 adj \u24314 \u34920  + indeg \u25299 \u25169  + parent \u24182 \u26597 \u38598 \
+# \uc0\u36755 \u20986 \u65306 ' '.join(map(str, res)) / print(res) / f"\{x:.4f\}"\
+12 / 12\
+\
+}
