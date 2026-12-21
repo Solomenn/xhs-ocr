@@ -65,7 +65,20 @@ def read_text(image_bytes: bytes) -> tuple[str, str]:
     # 有 key 时，再让 DeepSeek 把被图片宽度折断的行接回去（只删换行，不改字）
     if key and text:
         text = fix_line_breaks(text, key)
-    return text, engine
+    return join_after_commas(text), engine
+
+
+def join_after_commas(text: str) -> str:
+    """一行以逗号或顿号结尾，说明这句话还没说完：下一行接在后面（下一行是"1.""ps"这类条目开头时除外）。
+    例子："ps:日常多刷刷博主的穿搭分享，" + "找几个适合自己风格的，多培养美感" → 接成一行
+    """
+    out: list[str] = []
+    for line in text.split("\n"):
+        if out and out[-1].rstrip().endswith(("，", "、", ",")) and line.strip() and not NEW_ITEM.match(line.strip()):
+            out[-1] = out[-1].rstrip() + line.strip()
+        else:
+            out.append(line)
+    return "\n".join(out)
 
 
 def fix_line_breaks(text: str, key: str) -> str:
