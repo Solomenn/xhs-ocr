@@ -1,0 +1,64 @@
+name: 打包 Mac 应用
+
+# 打包出 图文提取.app，用打包好的应用跑一遍和"在 Mac 上测试"一样的整条流程；
+# 通过了才把 图文提取.zip 发到 Releases 里名叫 mac-app 的那一项（每次覆盖）
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: 用来测试的小红书笔记链接
+        required: true
+      zhihu_link:
+        description: 用来测试的知乎回答或专栏文章链接
+        required: true
+        default: https://zhuanlan.zhihu.com/p/28852607
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: 安装 uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 安装依赖
+        run: uv sync
+
+      - name: 打包
+        run: packaging/build-app.sh
+
+      - name: 用打包好的应用跑整条流程
+        timeout-minutes: 15
+        env:
+          LINK: ${{ inputs.link }}
+          ZHIHU_LINK: ${{ inputs.zhihu_link }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          # 换到别的文件夹运行，确认应用不依赖仓库里的文件
+          mkdir -p "$RUNNER_TEMP/run" && cd "$RUNNER_TEMP/run"
+          "$GITHUB_WORKSPACE/dist/图文提取.app/Contents/MacOS/图文提取" --selftest "$LINK" "$ZHIHU_LINK" "$GITHUB_WORKSPACE/ci-output"
+
+      - name: 推送截图和结果
+        if: always()
+        run: |
+          mkdir -p ci-output && cd ci-output
+          ls -la "$GITHUB_WORKSPACE/dist" > 打包结果.txt 2>&1 || true
+          git init -q -b ci-output
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q --allow-empty -m "打包测试结果 ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output
+
+      - name: 发布到 Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete mac-app --yes --cleanup-tag 2>/dev/null || true
+          gh release create mac-app "dist/图文提取.zip" --title "Mac 应用" --notes "下载 图文提取.zip，解压后把 图文提取.app 拖进"应用程序"文件夹。第一次打开：右键点它 → 打开。"

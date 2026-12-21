@@ -50,7 +50,35 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "vendor" / "XHS-Downloader"))
 
-from source import XHS  # noqa: E402  （XHS-Downloader 的主类，在 vendor/XHS-Downloader/source 里）
+
+def import_xhs_downloader():
+    """导入 XHS-Downloader 的主类 XHS（在 vendor/XHS-Downloader/source 里）。
+    打包成 .app 运行时（sys.frozen 为真），XHS-Downloader 会把 sys.executable 所在的文件夹当成自己的文件夹：
+    在那里建 Volume 文件夹存设置、从那里的 locale 文件夹读中文翻译。
+    .app 里面不能写文件（从"下载"文件夹直接打开时整个 .app 是只读的），所以：
+      不是打包运行 → 照常导入
+      是打包运行   → 把打包进来的 locale 复制到 ~/Library/Application Support/xhs-ocr/xhs-downloader/locale，
+                     导入时让 sys.executable 暂时指向这个文件夹里的一个文件名，导入完再改回来
+    例子：打包运行时，XHS-Downloader 的设置存在 ~/Library/Application Support/xhs-ocr/xhs-downloader/Volume
+    """
+    if not getattr(sys, "frozen", False):
+        from source import XHS
+
+        return XHS
+
+    folder = Path.home() / "Library" / "Application Support" / "xhs-ocr" / "xhs-downloader"
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(Path(sys._MEIPASS) / "xhs_downloader_locale", folder / "locale", dirs_exist_ok=True)
+    real_executable = sys.executable
+    sys.executable = str(folder / "app")
+    try:
+        from source import XHS
+    finally:
+        sys.executable = real_executable
+    return XHS
+
+
+XHS = import_xhs_downloader()
 
 from .ocr import read_post_texts, read_text  # noqa: E402
 
