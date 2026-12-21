@@ -1,4 +1,4 @@
-"""菜单栏程序。点菜单栏图标弹出小窗口（xhs_ocr/static/index.html）；右键点图标弹出菜单。
+"""菜单栏程序。点菜单栏图标弹出小窗口（xhs_ocr/static/index.html）；右键点图标弹出菜单（见 App.show_menu）。
 
 程序里有四样东西：
   小窗口     点图标弹出，读取剪贴板里的小红书或知乎链接，显示正文、图片和图片上识别出的文字
@@ -29,6 +29,8 @@ from pathlib import Path
 import objc
 import uvicorn
 from AppKit import (
+    NSAlert,
+    NSAlertFirstButtonReturn,
     NSApplication,
     NSApplicationActivationPolicyAccessory,
     NSBackingStoreBuffered,
@@ -44,6 +46,7 @@ from AppKit import (
     NSPopover,
     NSPopoverBehaviorTransient,
     NSScreen,
+    NSSecureTextField,
     NSStatusBar,
     NSVariableStatusItemLength,
     NSViewController,
@@ -54,12 +57,13 @@ from AppKit import (
     NSWindowStyleMaskTitled,
     NSWorkspace,
 )
-from Foundation import NSData, NSMakeRect, NSMakeSize, NSObject, NSTimer, NSURL, NSURLRequest
+from Foundation import NSData, NSMakeRect, NSMakeSize, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
 from PIL import Image
 from PyObjCTools import AppHelper
-from WebKit import WKWebView, WKWebViewConfiguration
+from WebKit import WKWebsiteDataStore, WKWebView, WKWebViewConfiguration
 
 from . import server
+from .ocr import KEYCHAIN_SERVICE, deepseek_key
 
 HOST = "127.0.0.1"
 PORT = 5577
@@ -237,17 +241,23 @@ class ClickTarget(NSObject):
 
     def clicked_(self, _sender):
         if NSApplication.sharedApplication().currentEvent().type() == NSEventTypeRightMouseUp:
-            self.app.item.setMenu_(self.app.menu)
-            self.app.item.button().performClick_(None)
-            self.app.item.setMenu_(None)
+            # 先查知乎登没登录（要从网页引擎里读 cookie，是异步的），查完再弹出菜单
+            self.app.check_zhihu_login(self.app.show_menu)
         else:
             self.app.toggle()
 
     def openLibrary_(self, _sender):
         self.app.open_library()
 
+    def openFolder_(self, _sender):
+        server.LIBRARY.mkdir(parents=True, exist_ok=True)
+        NSWorkspace.sharedWorkspace().openURL_(NSURL.fileURLWithPath_(str(server.LIBRARY)))
+
     def zhihuLogin_(self, _sender):
         self.app.zhihu_login()
+
+    def deepseekKey_(self, _sender):
+        self.app.ask_deepseek_key()
 
 
 class App:
@@ -268,12 +278,7 @@ class App:
         button.setAction_("clicked:")
         button.sendActionOn_(NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp)
 
-        self.menu = NSMenu.alloc().init()
-        for title, action in [("打开主界面", "openLibrary:"), ("登录知乎", "zhihuLogin:")]:
-            entry = self.menu.addItemWithTitle_action_keyEquivalent_(title, action, "")
-            entry.setTarget_(self.click_target)
-        self.menu.addItem_(NSMenuItem.separatorItem())
-        self.menu.addItemWithTitle_action_keyEquivalent_("退出", "terminate:", "q")
+        self.zhihu_logged_in = False  # 右键点图标时由 check_zhihu_login 更新
 
         # 小窗口：页面加载完后读一次剪贴板
         self.webview = make_webview(480, 680, handler=self.handler, on_finish=lambda _w: self.read_clipboard())
@@ -335,6 +340,68 @@ class App:
         self.library_window.makeKeyAndOrderFront_(None)
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
 
+    # ---------- 右键菜单 ----------
+
+    def show_menu(self):
+        """右键菜单，每次弹出时重新生成，里面的"已登录""已设置"是当时的状态：
+          打开主界面
+          打开收藏文件夹             （在访达里打开 server.LIBRARY）
+          ──
+          知乎：已登录 / 未登录       （点了打开登录窗口）
+          DeepSeek API key：已设置 / 未设置（点了弹出输入框）
+          ──
+          退出
+        """
+        menu = NSMenu.alloc().init()
+        groups = [
+            [("打开主界面", "openLibrary:"), ("打开收藏文件夹", "openFolder:")],
+            [
+                ("知乎：已登录" if self.zhihu_logged_in else "知乎：未登录，点这里登录", "zhihuLogin:"),
+                ("DeepSeek API key：已设置" if deepseek_key() else "DeepSeek API key：未设置，点这里设置", "deepseekKey:"),
+            ],
+        ]
+        for group in groups:
+            for title, action in group:
+                menu.addItemWithTitle_action_keyEquivalent_(title, action, "").setTarget_(self.click_target)
+            menu.addItem_(NSMenuItem.separatorItem())
+        menu.addItemWithTitle_action_keyEquivalent_("退出", "terminate:", "q")
+        self.current_menu = menu  # 自动测试截图后用它关掉菜单
+        self.item.setMenu_(menu)
+        self.item.button().performClick_(None)
+        self.item.setMenu_(None)
+
+    def check_zhihu_login(self, then):
+        """从 macOS 网页引擎的 cookie 里找知乎的登录 cookie（名字叫 z_c0）：有 → 已登录。查完调用 then()。"""
+
+        def got(cookies):
+            self.zhihu_logged_in = any(c.name() == "z_c0" and "zhihu.com" in c.domain() for c in cookies or [])
+            then()
+
+        WKWebsiteDataStore.defaultDataStore().httpCookieStore().getAllCookies_(got)
+
+    def ask_deepseek_key(self):
+        """弹出输入框，让你粘贴 DeepSeek API key，存进钥匙串（服务名 xhs-ocr-deepseek，和 README 里终端命令存的是同一个）：
+          粘贴了 key，点"保存" → 存进钥匙串（已经有的话覆盖）
+          输入框留空，点"保存" → 删掉钥匙串里的 key（以后改用 macOS 自带的文字识别）
+          点"取消" → 什么都不改
+        """
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("DeepSeek API key")
+        alert.setInformativeText_("粘贴你的 key。key 存进 macOS 的钥匙串，不会写进任何文件。\n输入框留空再点「保存」，会删掉已经存的 key。")
+        alert.addButtonWithTitle_("保存")
+        alert.addButtonWithTitle_("取消")
+        field = NSSecureTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 320, 24))
+        alert.setAccessoryView_(field)
+        alert.window().setInitialFirstResponder_(field)
+        if alert.runModal() != NSAlertFirstButtonReturn:
+            return
+        key = str(field.stringValue()).strip()
+        if key:
+            subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", "deepseek", "-w", key])
+        else:
+            subprocess.run(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE], capture_output=True)
+
     # ---------- 登录知乎 ----------
 
     def zhihu_login(self):
@@ -353,6 +420,7 @@ class App:
         """
         url = str(webview.URL().absoluteString()) if webview.URL() else ""
         if "zhihu.com" in url and "signin" not in url and "unhuman" not in url:
+            self.zhihu_logged_in = True
             self.login_window.orderOut_(None)
             self.webview.evaluateJavaScript_completionHandler_("window.zhihuLoggedIn && window.zhihuLoggedIn()", None)
 
@@ -513,6 +581,20 @@ class SelfTest:
             yield from self.sleep(2)
             subprocess.run(["screencapture", "-x", "-o", "-l", str(self.app.library_window.windowNumber()), str(self.out / name)])
 
+        # 4. 右键菜单：弹出后 1.5 秒截屏，再关掉菜单。
+        # 菜单弹出时程序在菜单自己的循环里，普通的定时器不走，所以截屏用一个在所有模式下都走的定时器（NSRunLoopCommonModes）
+        self.app.library_window.orderOut_(None)
+
+        def shoot_menu(_timer):
+            subprocess.run(["screencapture", "-x", str(self.out / "11-右键菜单.png")])
+            R["右键菜单"] = [str(i.title()) for i in self.app.current_menu.itemArray() if not i.isSeparatorItem()]
+            self.app.current_menu.cancelTracking()
+
+        timer = NSTimer.timerWithTimeInterval_repeats_block_(1.5, False, shoot_menu)
+        NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSRunLoopCommonModes)
+        self.app.check_zhihu_login(self.app.show_menu)
+        yield from self.sleep(3)
+
     def finish(self):
         R = self.result
         R["每张图片用的识别"] = server.ENGINES_USED
@@ -526,6 +608,7 @@ class SelfTest:
             and len(R.get("知乎全部文字的前 300 字", "")) > 50
             and (R.get("知乎正文里的图片标记数") or 0) > 0
             and (R.get("主界面里的收藏数") or 0) >= 2
+            and len(R.get("右键菜单", [])) == 5
         )
         R["结论"] = "通过" if ok else "失败"
         (self.out / "selftest.json").write_text(json.dumps(R, ensure_ascii=False, indent=2))
