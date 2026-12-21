@@ -122,4 +122,53 @@ def read_text_local(image_bytes: bytes) -> str:
             language_preference=LANGUAGES,
         ).recognize()
     # recognize() 返回 [(这一行的文字, 置信度, 位置框), ...]，按从上到下的阅读顺序排好
-    return "\n".join(text for text, _confidence, _box in lines)
+    return merge_lines([(text, box) for text, _confidence, box in lines])
+
+
+# 一行以这些开头 → 是新的一条，另起一段（例："1.头发" "2、穿搭" "• 好问题" "ps：……" "①……" "一、……"）
+NEW_ITEM = re.compile(r"^(\d+[.、．)）]|[•·●▪\-–—*]|ps|PS|Ps|[①-⑳]|[一二三四五六七八九十]+[、.．])")
+# 上一行以这些结尾 → 一句话已经说完，下一行另起一段
+SENTENCE_END = tuple("。！？!?：:；;…」』）)")
+
+
+def merge_lines(lines: list[tuple[str, list]]) -> str:
+    """macOS 的文字识别按图上的一行一行返回；图片排版时一段话常被折成好几行。
+    这里把同一段的几行接回一段，每段占一行返回。
+
+    lines：[(这一行的文字, 位置框 [x, y, 宽, 高]), ...]，从上到下排好；位置框的数都是占整张图的比例（0 到 1）
+    下一行满足下面全部条件 → 接在上一行后面（同一段）；有一条不满足 → 另起一段：
+      上一行不是以"。！？：；…"这类句末标点结尾
+      下一行不是以"1." "2、" "•" "ps" 这类条目开头
+      两行字一样大（行高相差不到三分之一）
+      两行挨得近（上下的空隙小于行高的 0.8 倍）
+      两行左边对齐（左边相差不到图宽的 8%）
+    例子：
+      "发质很影响一个人的形象，每隔" + "一个月修剪一次，不要随便烫染" → 接成一段
+      "女生去土味的"（大字） + "1.头发" → "1.头发" 另起一段
+    """
+    paragraphs: list[str] = []
+    prev = None  # 上一行的 (文字, 位置框)
+    for text, box in lines:
+        text = text.strip()
+        if not text:
+            continue
+        if prev is not None and same_paragraph(prev, (text, box)):
+            last = paragraphs[-1]
+            # 中文直接接上；上一行结尾和这一行开头都是英文字母或数字时，中间加一个空格
+            space = " " if last[-1:].isascii() and last[-1:].isalnum() and text[:1].isascii() and text[:1].isalnum() else ""
+            paragraphs[-1] = last + space + text
+        else:
+            paragraphs.append(text)
+        prev = (text, box)
+    return "\n".join(paragraphs)
+
+
+def same_paragraph(prev: tuple[str, list], cur: tuple[str, list]) -> bool:
+    (prev_text, (px, py, pw, ph)), (cur_text, (cx, cy, cw, ch)) = prev, cur
+    if prev_text.endswith(SENTENCE_END) or NEW_ITEM.match(cur_text):
+        return False
+    if not ph or not ch or not 0.75 < ch / ph < 1.33:
+        return False
+    # 位置框的 y 有的从图片底边量起、有的从顶边量起；两种算法里取较大的那个，就是两行之间的空隙
+    gap = max(py - (cy + ch), cy - (py + ph))
+    return gap < 0.8 * min(ph, ch) and abs(cx - px) < 0.08
