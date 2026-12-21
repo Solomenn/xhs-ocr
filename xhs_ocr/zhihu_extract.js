@@ -1,10 +1,77 @@
 // 知乎读取器在页面里执行的脚本，返回一段 JSON：
 //   {"state": "login"}   页面跳到了登录页，或者弹出登录框而且页面上没有正文
 //   {"state": "loading"} 页面还没加载出正文（例如知乎的反爬检查还在跑），过一秒再试
-//   {"state": "ok", "title", "author", "text", "images"}
+//   {"state": "loading"} 正文出来了，评论还在读（见下面的 loadComments），过一秒再试
+//   {"state": "ok", "title", "author", "text", "images", "comments", "commentsTotal", "commentsError"}
 // text 里每张图片原来所在的位置放一行标记 [[图片1]]、[[图片2]]……，数字是这张图片在 images 里的序号（从 1 开始），
 // 主界面按这个标记把图片放回原文里的位置。例子："……如下图。\n\n[[图片1]]\n\n论文的图3b\n\n……"
+// comments 是这篇回答或文章下的评论，样子见 loadComments 的注释。
 // Mac 菜单栏（xhs_ocr/menubar.py）和服务器（xhs_ocr/zhihu_browser.py）都读这个文件，在知乎页面里执行。
+// 读评论：调用知乎网页自己用的评论接口（www.zhihu.com/api/v4/comment_v5/…），带着这个网页的登录 cookie。
+// key 是 "answers/回答号" 或 "articles/文章号"。返回 { list, total, error }：
+//   list  评论按知乎的"默认"排序（赞多的在前），每条是
+//         { author, text, likes, time（发表时间，"2026-12-20 14:03"）, ip（"IP 属地广东"，没有时是空字符串）,
+//           replies: [ { author, replyTo（回复的是谁，没有时是空字符串）, text, likes, time, ip }, … ] }
+//   total 知乎显示的评论总数（含回复）
+//   error 读到一半出错时的原因，list 里是出错前已经读到的
+// 最多读 200 条评论，每条评论最多 100 条回复，总共最多花 20 秒，超出的部分不读。
+// 评论里的图片和表情包不下载：图片写成"[图片]"，知乎表情本来就是 [捂脸] 这样的文字。
+async function loadComments(key) {
+  const api = "https://www.zhihu.com/api/v4/comment_v5/";
+  const deadline = Date.now() + 20000;
+  const result = { list: [], total: 0, error: "" };
+  const get = async (url) => {
+    const response = await fetch(url.replace(/^http:/, "https:"), { credentials: "include" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  };
+  // 评论正文是一小段网页；用 DOMParser 解析（不会加载图片、不会执行里面的脚本），取出文字
+  const plain = (html) => {
+    const body = new DOMParser().parseFromString(html || "", "text/html").body;
+    body.querySelectorAll("img, a.comment_img").forEach((e) => e.replaceWith("[图片]"));
+    body.querySelectorAll("br").forEach((e) => e.replaceWith("\n"));
+    return body.textContent.trim();
+  };
+  const time = (seconds) => {
+    const d = new Date(seconds * 1000);
+    const two = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  };
+  const one = (c) => ({
+    author: (c.author && c.author.name) || "",
+    replyTo: (c.reply_to_author && c.reply_to_author.name) || "",
+    text: plain(c.content),
+    likes: c.like_count || 0,
+    time: c.created_time ? time(c.created_time) : "",
+    ip: ((c.comment_tag || []).find((t) => t.type === "ip_info") || {}).text || "",
+  });
+  try {
+    let url = `${api}${key}/root_comment?order_by=score&limit=20`;
+    while (url && result.list.length < 200 && Date.now() < deadline) {
+      const page = await get(url);
+      result.total = (page.paging && page.paging.totals) || result.total;
+      for (const c of page.data || []) {
+        const comment = one(c);
+        delete comment.replyTo;
+        comment.replies = (c.child_comments || []).map(one);
+        // 接口只顺带给前几条回复；还有更多时，单独读这条评论的回复
+        let more = c.child_comment_count > comment.replies.length ? `${api}comment/${c.id}/child_comment?order_by=ts&limit=20` : "";
+        if (more) comment.replies = [];
+        while (more && comment.replies.length < 100 && Date.now() < deadline) {
+          const replies = await get(more);
+          comment.replies.push(...(replies.data || []).map(one));
+          more = replies.paging && !replies.paging.is_end ? replies.paging.next : "";
+        }
+        result.list.push(comment);
+      }
+      url = page.paging && !page.paging.is_end ? page.paging.next : "";
+    }
+  } catch (error) {
+    result.error = String(error.message || error);
+  }
+  return result;
+}
+
 (() => {
   const href = location.href;
   if (/\/signin|\/account\/unhuman|\/login/.test(href)) return JSON.stringify({ state: "login" });
@@ -30,6 +97,14 @@
     const loginBox = document.querySelector(".signFlowModal, .SignContainer-content");
     return JSON.stringify({ state: loginBox && !isArticle ? "login" : "loading" });
   }
+  // 正文出来以后开始读评论（只开始一次，结果放在 window.__xhsComments）；评论读完以前都返回 loading
+  if (!window.__xhsComments) {
+    const id = isArticle ? (href.match(/\/p\/(\d+)/) || [])[1] : (href.match(/\/answer\/(\d+)/) || [])[1];
+    window.__xhsComments = { done: false };
+    loadComments(`${isArticle ? "articles" : "answers"}/${id}`).then((r) => { window.__xhsComments = { done: true, ...r }; });
+  }
+  if (!window.__xhsComments.done) return JSON.stringify({ state: "loading" });
+  const { list: comments, total: commentsTotal, error: commentsError } = window.__xhsComments;
   // 图片地址：原图在 data-original，其次 data-actualsrc，最后才是 src；跳过公式图片和 data: 开头的占位图
   // 每收下一张图片，就在它前面临时插一段文字"[[图片 序号]]"，读完正文再删掉这些临时插的段落
   const images = [];
@@ -46,5 +121,5 @@
   }
   const text = content.innerText.trim();
   markers.forEach((m) => m.remove());
-  return JSON.stringify({ state: "ok", title: title || "", author: author || "", text, images });
+  return JSON.stringify({ state: "ok", title: title || "", author: author || "", text, images, comments, commentsTotal, commentsError });
 })()

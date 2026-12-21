@@ -654,7 +654,15 @@ class SelfTest:
         yield from self.sleep(3)
         R["知乎自动收藏了"] = any(server.LIBRARY.glob("zhihu-*/note.json"))
         for path in server.LIBRARY.glob("zhihu-*/note.json"):
-            R["知乎正文里的图片标记数"] = json.loads(path.read_text())["desc"].count("[[图片")
+            record = json.loads(path.read_text())
+            R["知乎正文里的图片标记数"] = record["desc"].count("[[图片")
+            R["知乎评论"] = {
+                "知乎显示的总数": record.get("comments_total"),
+                "读到的评论数": len(record.get("comments", [])),
+                "读到的回复数": sum(len(c["replies"]) for c in record.get("comments", [])),
+                "出错": record.get("comments_error"),
+                "第一条": (record.get("comments") or [None])[0],
+            }
 
         # 3. 主界面：只截主界面窗口本身（screencapture -l 窗口编号），原尺寸，一屏一张
         self.app.open_library()
@@ -669,6 +677,7 @@ class SelfTest:
             (to_figure.format(0), "4-主界面-知乎-第1张图在原文里的位置.png"),
             ("const d = document.querySelector('figure details'); d.open = true; d.closest('figure').scrollIntoView(); window.scrollBy(0, -70)", "5-主界面-知乎-展开图上的文字.png"),
             (to_figure.format(3), "6-主界面-知乎-往下.png"),
+            ("document.querySelector('.comments').scrollIntoView(); window.scrollBy(0, -70)", "6b-主界面-知乎-评论.png"),
             (top.format("小红书"), "7-主界面-小红书-开头.png"),
             (to_figure.format(1), "8-主界面-小红书-图片和图上的文字.png"),
             (to_figure.format(2), "9-主界面-小红书-第3张图.png"),
@@ -723,6 +732,7 @@ class SelfTest:
             and len(R.get("知乎全部文字的前 300 字", "")) > 50
             and (R.get("知乎正文里的图片标记数") or 0) > 0
             and R.get("知乎自动收藏了")
+            and R.get("知乎评论", {}).get("读到的评论数", 0) > 0
             and (R.get("主界面里的收藏数") or 0) >= 2
             and R.get("小窗口复制全部图文", {}).get("富文本里的图片数") == R.get("小红书图片数")
             and R.get("小窗口复制全部图文", {}).get("网页格式里的图片数") == R.get("小红书图片数")

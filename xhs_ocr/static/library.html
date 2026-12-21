@@ -121,6 +121,15 @@ figure .pic button{top:8px;right:8px;width:30px;height:30px;background:rgba(0,0,
 figure .pic button.done{color:#7dffb3 !important}
 .copied{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.72);color:#fff;
   font:14px var(--ui);padding:8px 16px;border-radius:8px;pointer-events:none}
+/* 知乎评论：放在正文后面，默认展开 */
+.comments{margin:3em 0 0;padding-top:1.4em;border-top:1px solid var(--line);font-family:var(--ui)}
+.comments summary{position:relative;cursor:pointer;font-size:15px;font-weight:600;color:var(--text);padding-right:40px}
+.comments summary button{position:absolute;right:0;top:-6px;width:30px;height:30px;border:0;background:none;border-radius:7px;display:grid;place-items:center;color:var(--muted);cursor:pointer}
+.comments summary button:hover{background:#eceef1;color:var(--text)}
+.comments .cm{padding:14px 0;border-bottom:1px solid var(--line)}
+.comments .cm.reply{margin:10px 0 0 22px;padding:0;border:0}
+.comments .who{font-size:12.5px;color:var(--muted);margin-bottom:3px}
+.comments .txt{font-family:var(--zh);font-size:16px;line-height:1.8;white-space:pre-wrap;word-break:break-word}
 .empty{color:var(--muted);font-family:var(--ui);font-size:14px;text-align:center;padding:80px 20px}
 
 @media (max-width:860px){
@@ -173,10 +182,11 @@ if (!native) {
 // 窄窗口里目录栏收起来，点左上角 ☰ 打开；点了列表里的帖子再收起
 document.getElementById("menu").onclick = () => document.body.classList.toggle("menu");
 
-// 搜索：标题、作者、正文、每张图片上的文字里，只要有一处包含输入的字，就留在列表里
+// 搜索：标题、作者、正文、每张图片上的文字、知乎评论里，只要有一处包含输入的字，就留在列表里
 function matches(note, query) {
   if (!query) return true;
-  return [note.title, note.author, note.desc, note.tags, ...note.texts].join("\n").toLowerCase().includes(query.toLowerCase());
+  const comments = (note.comments || []).flatMap((c) => [c.author, c.text, ...c.replies.flatMap((r) => [r.author, r.text])]);
+  return [note.title, note.author, note.desc, note.tags, ...note.texts, ...comments].join("\n").toLowerCase().includes(query.toLowerCase());
 }
 
 function drawTabs() {
@@ -522,6 +532,8 @@ function show(id) {
   }
   // 没有标记的图片（小红书的图片，或者旧版收藏的知乎图片）放在正文后面
   note.images.forEach((_, i) => { if (!placed.has(i)) art.append(figure(note, i)); });
+  const comments = commentsBlock(note, true);
+  if (comments) art.append(comments);
   window.scrollTo(0, 0);
 }
 

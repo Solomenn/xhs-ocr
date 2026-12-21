@@ -194,6 +194,59 @@ async function copyRich(blocks) {
   await navigator.clipboard.write([new ClipboardItem({ "text/html": html, "text/plain": new Blob([plain], { type: "text/plain" }) })]);
 }
 
+// 知乎评论（note.comments，每条的样子见 xhs_ocr/zhihu_extract.js 里 loadComments 的注释）
+// 复制时的文字：每条评论一段，第一行"作者（IP 属地）· 时间 · 赞 N"，下一行是评论；回复缩进两格，写成"作者 回复 某某"
+// 例子："评论 21 条\n\n梁非凡 · 2026-12-19 10:02 · 赞 37\n文化工作者要有文化\n  Hongssd 回复 养猪就用金坷垃 · …\n  这种稿子……"
+function commentLine(c, isReply) {
+  const who = isReply && c.replyTo ? `${c.author} 回复 ${c.replyTo}` : c.author;
+  return [who + (c.ip ? `（${c.ip}）` : ""), c.time, c.likes ? `赞 ${c.likes}` : ""].filter(Boolean).join(" · ");
+}
+function commentsText(note) {
+  const parts = [`评论 ${note.comments_total || note.comments.length} 条`];
+  for (const c of note.comments) {
+    const lines = [commentLine(c, false), c.text];
+    for (const r of c.replies) lines.push("  " + commentLine(r, true), "  " + r.text.replace(/\n/g, "\n  "));
+    parts.push(lines.join("\n"));
+  }
+  return parts.join("\n\n");
+}
+
+// 把评论画成一块，返回这块元素；没有评论时返回 null。
+// 标题写"评论 N 条"（N 是知乎显示的总数，含回复）；读到的比总数少时（超过 200 条、或者读到一半出错）后面注明读到了几条。
+// 标题右边一个按钮复制全部评论（commentsText）。open 为 false 时整块收起，点标题展开。
+function commentsBlock(note, open) {
+  if (!note.comments || !note.comments.length) return null;
+  const read = note.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+  const total = note.comments_total || read;
+  const block = document.createElement("details");
+  block.className = "comments";
+  block.open = open;
+  const summary = document.createElement("summary");
+  summary.textContent = `评论 ${total} 条` + (read < total ? `（读到 ${read} 条）` : "");
+  const copy = button(ICON.copy, "复制全部评论", () => copyText(commentsText(note)));
+  copy.addEventListener("click", (e) => e.preventDefault());  // 点按钮不展开 / 收起
+  summary.append(copy);
+  block.append(summary);
+  const item = (c, isReply) => {
+    const div = document.createElement("div");
+    div.className = isReply ? "cm reply" : "cm";
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = commentLine(c, isReply);
+    const text = document.createElement("div");
+    text.className = "txt";
+    text.textContent = c.text;
+    div.append(who, text);
+    return div;
+  };
+  for (const c of note.comments) {
+    const div = item(c, false);
+    for (const r of c.replies) div.append(item(r, true));
+    block.append(div);
+  }
+  return block;
+}
+
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。
@@ -268,6 +321,14 @@ function renderNote(root, note, tools = []) {
       .then((d) => show(d.text))
       .catch(() => { text.innerHTML = '<span class="muted">识别失败</span>'; });
   });
+  // 知乎评论放在最后，默认收起
+  const comments = commentsBlock(note, false);
+  if (comments) {
+    const box = document.createElement("div");
+    box.className = "card";
+    box.append(comments);
+    root.append(box);
+  }
   result.done = Promise.all(jobs);
   return result;
 }

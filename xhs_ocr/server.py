@@ -332,6 +332,10 @@ async def read_zhihu(link: str) -> dict:
         "author": result.get("author") or "",
         "type": "回答" if "answer" in note_id else "文章",
         "image_urls": result.get("images") or [],
+        # 评论：每条的样子见 xhs_ocr/zhihu_extract.js 里 loadComments 的注释；评论总数是知乎显示的数（含回复）
+        "comments": result.get("comments") or [],
+        "comments_total": result.get("commentsTotal") or 0,
+        "comments_error": result.get("commentsError") or "",
     }
 
 
