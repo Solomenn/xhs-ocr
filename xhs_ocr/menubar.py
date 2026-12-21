@@ -494,15 +494,15 @@ class SelfTest:
         yield from self.sleep(4)
         L = self.app.library_webview
         R["主界面里的收藏数"] = yield from self.eval(L, "window.__libraryCount")
-        # 每一屏：(先在主界面里执行的脚本, 截图文件名)；列表里最新收藏的在最上面，第 0 条是知乎，第 1 条是小红书
-        top = "document.querySelectorAll('#toc li a')[{}].click(); window.scrollTo(0, 0)"
+        # 每一屏：(先在主界面里执行的脚本, 截图文件名)；按来源点左边列表里的那一条（列表里的小字以"知乎"或"小红书"开头）
+        top = "[...document.querySelectorAll('#toc li a')].find(a => a.querySelector('span').textContent.startsWith('{}')).click(); window.scrollTo(0, 0)"
         to_figure = "document.querySelectorAll('figure')[{}].scrollIntoView(); window.scrollBy(0, -70)"
         screens = [
-            (top.format(0), "3-主界面-知乎-开头.png"),
+            (top.format("知乎"), "3-主界面-知乎-开头.png"),
             (to_figure.format(0), "4-主界面-知乎-第1张图在原文里的位置.png"),
             ("const d = document.querySelector('figure details'); d.open = true; d.closest('figure').scrollIntoView(); window.scrollBy(0, -70)", "5-主界面-知乎-展开图上的文字.png"),
             (to_figure.format(3), "6-主界面-知乎-往下.png"),
-            (top.format(1), "7-主界面-小红书-开头.png"),
+            (top.format("小红书"), "7-主界面-小红书-开头.png"),
             (to_figure.format(1), "8-主界面-小红书-图片和图上的文字.png"),
             (to_figure.format(4), "9-主界面-小红书-往下.png"),
         ]

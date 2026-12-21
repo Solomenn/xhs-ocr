@@ -389,7 +389,8 @@ async def library():
         record["texts"] = [i["text"] for i in record["images"]]
         record["images"] = [f"/lib/{record['id']}/{i['file']}" for i in record["images"]]
         notes.append(record)
-    notes.sort(key=lambda r: r["saved_at"], reverse=True)
+    # 最新收藏的在前；saved_at 只精确到分钟，同一分钟收藏的几条再按 note.json 写入的时间排
+    notes.sort(key=lambda r: (r["saved_at"], (LIBRARY / r["id"] / "note.json").stat().st_mtime), reverse=True)
     return notes
 
 
