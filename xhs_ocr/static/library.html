@@ -69,11 +69,13 @@ figure img{max-width:100%;border-radius:6px;display:block}
 /* 小红书：图片在左、图上的文字在右，一张一行 */
 figure.side{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:start;text-align:left;
   padding-bottom:1.6em;border-bottom:1px solid var(--line)}
-/* 小红书图上的文字就是正文：和正文一样用宋体、深色字、同样的字号和行距，不加灰底和竖线，每段之间留空 */
-figure.side .ocr{margin:0;background:none;border:0;border-radius:0;padding:0 36px 0 0;
-  font-family:var(--zh);font-size:17px;line-height:1.9;color:var(--text);white-space:normal}
+/* 小标签"正文""图 2 上的文字"：分清哪些是作者写的正文、哪些是从图上认出来的字 */
+.label{font-family:var(--ui);font-size:12.5px;letter-spacing:.5px;color:var(--muted);margin:0 0 10px}
+/* 小红书图上的文字：宋体、和正文一样大，好读；左边一条细竖线，表示这是图上的字，不是正文 */
+figure.side .ocr{margin:0;background:none;border:0;border-left:2px solid #d5dbe3;border-radius:0;padding:0 36px 0 16px;
+  font-family:var(--zh);font-size:17px;line-height:1.9;color:#3d434b;white-space:normal}
 figure.side .ocr p{margin:0 0 .7em;text-align:justify}
-figure.side .ocr button{top:0;right:0}
+figure.side .ocr button{top:-4px;right:0}
 /* 知乎：图片放在原文里的位置，图上的文字默认收起 */
 figure.inline details{text-align:left;margin-top:6px;font-family:var(--ui)}
 figure.inline summary{font-size:13px;color:var(--muted);cursor:pointer;width:max-content;margin:0 auto}
@@ -204,7 +206,12 @@ function figure(note, i) {
   }
   ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
   if (note.source === "xhs") {
-    fig.append(ocr);
+    const right = document.createElement("div");
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = `图 ${i + 1} 上的文字`;
+    right.append(label, ocr);
+    fig.append(right);
   } else {
     const fold = document.createElement("details");
     const summary = document.createElement("summary");
@@ -228,7 +235,7 @@ function show(id) {
   // 显示和复制的图上文字：去掉多余空行，再去掉和前一张图开头重复的几行
   note.shownTexts = dropRepeatedHeads(note.texts.map(ocrText));
   const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
-  const allText = () => [body, ...note.shownTexts].filter((t) => t).join("\n\n");
+  const allText = () => joinAllText(body, note.shownTexts);
   if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
   bar.append(
     iconButton(ICON.trash, "取消收藏", async () => {
@@ -253,6 +260,13 @@ function show(id) {
   head.append(h1, meta);
   art.append(head);
 
+  // 小红书：正文上面加"正文"标签，和后面"图 N 上的文字"分开（知乎正文就是主体，图上的文字收起来了，不用加）
+  if (note.source === "xhs") {
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = "正文";
+    art.append(label);
+  }
   // 正文每一行是一段（知乎正文的段落之间只隔一个换行）；[[图片N]] 这一行换成第 N 张图片，其余每行显示成一段
   const placed = new Set();
   for (const para of (note.desc || "").split(/\n+/)) {

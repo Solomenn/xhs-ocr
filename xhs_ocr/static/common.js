@@ -97,16 +97,26 @@ function dropRepeatedHeads(texts) {
   });
 }
 
+// "复制全部文字"复制出来的内容：正文和每张图上的文字分开，各自带一行标题。
+// body：标题加正文；imageTexts：每张图上的文字（没识别出文字的图是空字符串，跳过）
+// 例子："正文\n女生悄悄变美的6个习惯！\n#保持美丽的秘诀……\n\n图 2 上的文字\n1.头发\n发质很影响……"
+function joinAllText(body, imageTexts) {
+  const parts = [`正文\n${body}`];
+  imageTexts.forEach((t, i) => { if (t) parts.push(`图 ${i + 1} 上的文字\n${t}`); });
+  return parts.join("\n\n");
+}
+
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。
 // tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）。
-// 返回 { texts, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；done 在所有图片都识别完时结束。
+// 返回 { texts, allText, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
+// allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束。
 function renderNote(root, note, tools = []) {
   root.innerHTML = "";
   const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
-  const texts = [body];
-  const allText = () => texts.filter((t) => t && t.trim()).join("\n\n");
+  const texts = [body];  // texts[0] 是正文，texts[i + 1] 是第 i 张图片上的文字
+  const allText = () => joinAllText(body, texts.slice(1).map((t) => t || ""));
 
   const card = document.createElement("div");
   card.className = "card";

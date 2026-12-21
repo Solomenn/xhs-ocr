@@ -78,8 +78,12 @@ def fix_line_breaks(text: str, key: str) -> str:
     if "\n" not in text:
         return text
     prompt = (
-        "下面是从一张图片上识别出的文字。图片排版时，一句话常被折成几行。"
-        "请只做一件事：把被折断的行接回去；本来就分开的句子、标题、条目，保持分行。"
+        "下面是从一张图片上识别出的文字。图片排版时，一句话常被折成几行。\n"
+        "请只做一件事：把在词语或句子中间被折断的行接回去。\n"
+        "例如\"上身蓬松衣\"下一行是\"物搭配清爽干练发型\"，\"衣物\"被拆开了，要接成一行。\n"
+        "如果上一行本身已经是完整的一句话或一个短语，即使行尾没有标点，也保持分行。"
+        "例如\"学会提升自己的衣品、搭配技巧\"和\"身高不够，鞋子来凑\"是两句话，不要接。\n"
+        "标题、条目（例如\"1.头发\"）保持单独一行。\n"
         "不要改动、增加或删除任何字和标点，只能删除换行。直接输出结果，不要解释。\n\n" + text
     )
     try:
@@ -90,6 +94,7 @@ def fix_line_breaks(text: str, key: str) -> str:
                 "model": "deepseek-flash",
                 "messages": [{"role": "user", "content": prompt}],
                 "thinking": {"type": "disabled"},
+                "temperature": 0,  # 每次给出同样的结果
                 "stream": False,
             },
             timeout=60,
