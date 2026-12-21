@@ -62,7 +62,7 @@ header.head{margin:18px 0 34px;padding-bottom:22px;border-bottom:1px solid var(-
 header.head h1{font-size:31px;line-height:1.35;margin:0 0 8px;font-weight:600}
 header.head .meta{font-family:var(--ui);font-size:13px;color:var(--muted);margin-top:12px}
 
-.b{position:relative;font-size:17.5px;line-height:1.95;margin:0 0 1.05em;text-align:justify;white-space:pre-wrap;word-break:break-word}
+.b{position:relative;font-size:17.5px;line-height:1.95;margin:0 0 .9em;text-align:justify;white-space:pre-wrap;word-break:break-word}
 article.wide{max-width:900px}
 figure{margin:1.6em 0;text-align:center}
 figure img{max-width:100%;border-radius:6px;display:block}
@@ -238,9 +238,9 @@ function show(id) {
   head.append(h1, meta);
   art.append(head);
 
-  // 正文按空行分段；知乎正文里的 [[图片N]] 这一段换成第 N 张图片，其余段落照常显示
+  // 正文每一行是一段（知乎正文的段落之间只隔一个换行）；[[图片N]] 这一行换成第 N 张图片，其余每行显示成一段
   const placed = new Set();
-  for (const para of (note.desc || "").split(/\n{2,}/)) {
+  for (const para of (note.desc || "").split(/\n+/)) {
     const mark = para.trim().match(/^\[\[图片(\d+)\]\]$/);
     if (mark) {
       const i = Number(mark[1]) - 1;
