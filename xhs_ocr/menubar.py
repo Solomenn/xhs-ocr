@@ -43,6 +43,7 @@ from AppKit import (
     NSPasteboardTypeString,
     NSPopover,
     NSPopoverBehaviorTransient,
+    NSScreen,
     NSStatusBar,
     NSVariableStatusItemLength,
     NSViewController,
@@ -323,8 +324,11 @@ class App:
     def open_library(self):
         self.popover.performClose_(None)
         if self.library_window is None:
-            self.library_webview = make_webview(1100, 760, handler=self.handler)
-            self.library_window = make_window("收藏", 1100, 760, self.library_webview)
+            # 窗口默认 1100×760；屏幕放不下时缩到屏幕可用区域以内（四周各留 20 像素）
+            visible = NSScreen.mainScreen().visibleFrame().size
+            width, height = min(1100, visible.width - 40), min(760, visible.height - 40)
+            self.library_webview = make_webview(width, height, handler=self.handler)
+            self.library_window = make_window("收藏", width, height, self.library_webview)
             load(self.library_webview, BASE + "/library.html")
         else:
             self.library_webview.evaluateJavaScript_completionHandler_("window.reloadLibrary()", None)
@@ -387,8 +391,9 @@ def main_menu():
 class SelfTest:
     """GitHub Actions 里自动测试，按顺序做三件事，每件都截图：
     1. 小红书：把链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"复制全部文字""复制图片"检查剪贴板 → 点"收藏"检查收藏文件夹
-    2. 主界面：打开，检查里面有刚才收藏的帖子
-    3. 知乎：把专栏文章链接放进剪贴板 → 打开小窗口 → 等识别完
+    2. 知乎：把专栏文章链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"收藏"，检查正文里有图片位置的标记
+    3. 主界面：打开，检查里面有刚才收藏的两条，逐屏截主界面窗口（知乎和小红书各几屏）
+    图片上的文字用哪种识别只记录（每张图片用的识别），不算进通过与否：DeepSeek 余额不足时会退回用 macOS 自带的文字识别
     结果写进 输出文件夹/selftest.json，通过时退出码是 0，否则是 1。
     """
 
@@ -471,21 +476,40 @@ class SelfTest:
         yield from self.popover_top()
         self.screenshot("1-小红书-小窗口.png")
 
-        # 2. 主界面
-        self.app.open_library()
-        yield from self.sleep(4)
-        R["主界面里的收藏数"] = yield from self.eval(self.app.library_webview, "window.__libraryCount")
-        self.screenshot("2-主界面.png")
-        self.app.library_window.orderOut_(None)
-
-        # 3. 知乎专栏文章
+        # 2. 知乎专栏文章
         copy_text(self.zhihu_link)
         self.app.show()
         R["知乎"] = yield from self.wait_state(400)
         R["知乎状态文字"] = yield from self.eval(W, "document.getElementById('status').textContent")
         R["知乎全部文字的前 300 字"] = (yield from self.eval(W, "window.allText ? window.allText().slice(0, 300) : ''")) or ""
         yield from self.popover_top()
-        self.screenshot("3-知乎-小窗口.png")
+        self.screenshot("2-知乎-小窗口.png")
+        yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click()")
+        yield from self.sleep(3)
+        for path in server.LIBRARY.glob("zhihu-*/note.json"):
+            R["知乎正文里的图片标记数"] = json.loads(path.read_text())["desc"].count("[[图片")
+
+        # 3. 主界面：只截主界面窗口本身（screencapture -l 窗口编号），原尺寸，一屏一张
+        self.app.open_library()
+        yield from self.sleep(4)
+        L = self.app.library_webview
+        R["主界面里的收藏数"] = yield from self.eval(L, "window.__libraryCount")
+        # 每一屏：(先在主界面里执行的脚本, 截图文件名)；列表里最新收藏的在最上面，第 0 条是知乎，第 1 条是小红书
+        top = "document.querySelectorAll('#toc li a')[{}].click(); window.scrollTo(0, 0)"
+        to_figure = "document.querySelectorAll('figure')[{}].scrollIntoView(); window.scrollBy(0, -70)"
+        screens = [
+            (top.format(0), "3-主界面-知乎-开头.png"),
+            (to_figure.format(0), "4-主界面-知乎-第1张图在原文里的位置.png"),
+            ("const d = document.querySelector('figure details'); d.open = true; d.closest('figure').scrollIntoView(); window.scrollBy(0, -70)", "5-主界面-知乎-展开图上的文字.png"),
+            (to_figure.format(3), "6-主界面-知乎-往下.png"),
+            (top.format(1), "7-主界面-小红书-开头.png"),
+            (to_figure.format(1), "8-主界面-小红书-图片和图上的文字.png"),
+            (to_figure.format(4), "9-主界面-小红书-往下.png"),
+        ]
+        for script, name in screens:
+            yield from self.eval(L, script + "; 1")
+            yield from self.sleep(2)
+            subprocess.run(["screencapture", "-x", "-o", "-l", str(self.app.library_window.windowNumber()), str(self.out / name)])
 
     def finish(self):
         R = self.result
@@ -496,13 +520,11 @@ class SelfTest:
             and any("tiff" in t or "png" in t for t in R.get("复制图片后剪贴板里的类型", []))
             and any(name.startswith("xhs-") for name in R.get("收藏文件夹", []))
             and all(R.get("收藏里每张图片识别出的字数", [0]))
-            and (R.get("主界面里的收藏数") or 0) >= 1
             and R.get("知乎") == "done"
             and len(R.get("知乎全部文字的前 300 字", "")) > 50
+            and (R.get("知乎正文里的图片标记数") or 0) > 0
+            and (R.get("主界面里的收藏数") or 0) >= 2
         )
-        # 设置了 DEEPSEEK_API_KEY 时，每张图片都应该是 DeepSeek 识别的
-        if os.environ.get("DEEPSEEK_API_KEY"):
-            ok = ok and set(server.ENGINES_USED) == {"deepseek"}
         R["结论"] = "通过" if ok else "失败"
         (self.out / "selftest.json").write_text(json.dumps(R, ensure_ascii=False, indent=2))
         print(json.dumps(R, ensure_ascii=False, indent=2), flush=True)

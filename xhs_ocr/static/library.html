@@ -63,10 +63,19 @@ header.head h1{font-size:31px;line-height:1.35;margin:0 0 8px;font-weight:600}
 header.head .meta{font-family:var(--ui);font-size:13px;color:var(--muted);margin-top:12px}
 
 .b{position:relative;font-size:17.5px;line-height:1.95;margin:0 0 1.05em;text-align:justify;white-space:pre-wrap;word-break:break-word}
+article.wide{max-width:900px}
 figure{margin:1.6em 0;text-align:center}
 figure img{max-width:100%;border-radius:6px;display:block}
+/* 小红书：图片在左、图上的文字在右，一张一行 */
+figure.side{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:start;text-align:left;
+  padding-bottom:1.6em;border-bottom:1px solid var(--line)}
+figure.side .ocr{margin:0}
+/* 知乎：图片放在原文里的位置，图上的文字默认收起 */
+figure.inline details{text-align:left;margin-top:6px;font-family:var(--ui)}
+figure.inline summary{font-size:13px;color:var(--muted);cursor:pointer;width:max-content;margin:0 auto}
+figure.inline summary:hover{color:var(--text)}
 /* 图片上识别出的文字：用 nnTRANS 里英文原文块的样子 */
-.ocr{position:relative;font-family:var(--ui);font-size:15px;line-height:1.75;color:var(--en);text-align:left;white-space:pre-wrap;word-break:break-word;
+.ocr{position:relative;font-family:var(--ui);font-size:15.5px;line-height:1.8;color:var(--en);text-align:left;white-space:pre-wrap;word-break:break-word;
   background:var(--enbg);border-left:2px solid #c3d0e0;padding:10px 40px 10px 14px;margin:8px 0 2px;border-radius:0 6px 6px 0}
 .ocr button,figure .pic button{position:absolute;border:0;cursor:pointer;display:grid;place-items:center;border-radius:7px}
 .ocr button{top:6px;right:6px;width:28px;height:28px;background:none;color:var(--muted)}
@@ -82,6 +91,7 @@ figure .pic button.done{color:#7dffb3 !important}
   body.menu #side{transform:none}
   #menu{display:block}
   article{padding:6px 20px 60px}
+  figure.side{grid-template-columns:1fr;gap:10px}
   header.head h1{font-size:26px}
 }
 </style>
@@ -161,7 +171,38 @@ function iconButton(icon, title, onClick, flash = true) {
   return b;
 }
 
-// 把一个收藏画进右边：标题、来源和作者、正文（按空行分段），再是每张图片和它下面识别出的文字
+// 第 i 张图片：
+//   小红书 → 图片在左、图上的文字在右（小红书的内容主要在图上）
+//   知乎   → 图片居中，图上的文字收在"图上的文字"下面，点了才展开（知乎的图大多是配图）
+function figure(note, i) {
+  const fig = document.createElement("figure");
+  fig.className = note.source === "xhs" ? "side" : "inline";
+  const pic = document.createElement("div");
+  pic.className = "pic";
+  const img = document.createElement("img");
+  img.src = note.images[i];
+  img.alt = `第 ${i + 1} 张图片`;
+  pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
+  fig.append(pic);
+  const text = ocrText(note.texts[i]);
+  if (!text) return fig;
+  const ocr = document.createElement("div");
+  ocr.className = "ocr";
+  ocr.textContent = text;
+  ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
+  if (note.source === "xhs") {
+    fig.append(ocr);
+  } else {
+    const fold = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "图上的文字";
+    fold.append(summary, ocr);
+    fig.append(fold);
+  }
+  return fig;
+}
+
+// 把一个收藏画进右边：标题、来源和作者、正文和图片
 function show(id) {
   current = id;
   drawToc();
@@ -171,8 +212,8 @@ function show(id) {
     art.innerHTML = `<div class="empty">${notes.length ? "在左边选一个收藏。" : "还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。"}</div>`;
     return;
   }
-  const body = [note.title, note.desc, note.tags].filter(Boolean).join("\n\n");
-  const allText = () => [body, ...note.texts].filter((t) => t && t.trim()).join("\n\n");
+  const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
+  const allText = () => [body, ...note.texts.map(ocrText)].filter((t) => t).join("\n\n");
   if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
   bar.append(
     iconButton(ICON.trash, "取消收藏", async () => {
@@ -186,6 +227,7 @@ function show(id) {
   );
 
   art.innerHTML = "";
+  art.className = note.source === "xhs" ? "wide" : "";
   const head = document.createElement("header");
   head.className = "head";
   const h1 = document.createElement("h1");
@@ -196,32 +238,29 @@ function show(id) {
   head.append(h1, meta);
   art.append(head);
 
-  for (const para of [note.desc, note.tags].filter(Boolean).join("\n\n").split(/\n{2,}/)) {
+  // 正文按空行分段；知乎正文里的 [[图片N]] 这一段换成第 N 张图片，其余段落照常显示
+  const placed = new Set();
+  for (const para of (note.desc || "").split(/\n{2,}/)) {
+    const mark = para.trim().match(/^\[\[图片(\d+)\]\]$/);
+    if (mark) {
+      const i = Number(mark[1]) - 1;
+      if (i < note.images.length && !placed.has(i)) { art.append(figure(note, i)); placed.add(i); }
+      continue;
+    }
     if (!para.trim()) continue;
     const p = document.createElement("p");
     p.className = "b";
     p.textContent = para.trim();
     art.append(p);
   }
-  note.images.forEach((src, i) => {
-    const fig = document.createElement("figure");
-    const pic = document.createElement("div");
-    pic.className = "pic";
-    const img = document.createElement("img");
-    img.src = src;
-    img.alt = `第 ${i + 1} 张图片`;
-    pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
-    fig.append(pic);
-    const text = note.texts[i];
-    if (text) {
-      const ocr = document.createElement("div");
-      ocr.className = "ocr";
-      ocr.textContent = text;
-      ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
-      fig.append(ocr);
-    }
-    art.append(fig);
-  });
+  if (note.tags) {
+    const p = document.createElement("p");
+    p.className = "b";
+    p.textContent = note.tags;
+    art.append(p);
+  }
+  // 没有标记的图片（小红书的图片，或者旧版收藏的知乎图片）放在正文后面
+  note.images.forEach((_, i) => { if (!placed.has(i)) art.append(figure(note, i)); });
   window.scrollTo(0, 0);
 }
 

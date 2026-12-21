@@ -62,6 +62,17 @@ function button(icon, title, onClick, flash = true) {
 
 const SOURCE_NAME = { xhs: "小红书", zhihu: "知乎" };
 
+// 知乎正文里每张图片原来的位置有一行标记 [[图片1]]、[[图片2]]……（xhs_ocr/zhihu_extract.js 放的）。
+// 显示和复制正文时去掉这些标记；主界面（library.html）按标记把图片放回原位。
+function plainText(text) {
+  return (text || "").replace(/\n*\[\[图片\d+\]\]\n*/g, "\n\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// 图上识别出的文字：DeepSeek 常在每行之间多空一行，显示和复制时去掉空行，一行接一行
+function ocrText(text) {
+  return (text || "").replace(/\n\s*\n+/g, "\n").trim();
+}
+
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。
@@ -69,7 +80,7 @@ const SOURCE_NAME = { xhs: "小红书", zhihu: "知乎" };
 // 返回 { texts, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；done 在所有图片都识别完时结束。
 function renderNote(root, note, tools = []) {
   root.innerHTML = "";
-  const body = [note.title, note.desc, note.tags].filter(Boolean).join("\n\n");
+  const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
   const texts = [body];
   const allText = () => texts.filter((t) => t && t.trim()).join("\n\n");
 
@@ -89,7 +100,7 @@ function renderNote(root, note, tools = []) {
   meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at && "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
   const desc = document.createElement("div");
   desc.className = "text";
-  desc.textContent = [note.desc, note.tags].filter(Boolean).join("\n\n");
+  desc.textContent = [plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
   card.append(toolbar, h1, meta, desc);
   root.append(card);
 
@@ -109,8 +120,9 @@ function renderNote(root, note, tools = []) {
     row.append(pic, text, rowTools);
     root.append(row);
 
-    const show = (t) => {
-      texts[i + 1] = t || "";
+    const show = (raw) => {
+      const t = ocrText(raw);
+      texts[i + 1] = t;
       if (t) {
         text.textContent = t;
         rowTools.append(button(ICON.copy, "复制这张图上的文字", () => copyText(t)));
