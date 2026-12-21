@@ -137,7 +137,37 @@ xhs: XHS | None = None
 # 例子：https://xhslink.com/o/Ab6jVYsCN1m 用 chrome146 打开 → 跳到 https://www.rednote.com/?undertake_note_error=unavailable
 #       用 safari260_ios 打开 → 得到这条笔记的正文和 12 张图片
 XHS_BROWSERS = ("safari260_ios", "chrome146")
-XHS_CLIENTS: list[AsyncSession] = []  # XHS_BROWSERS 里每种身份一个，程序启动时在 lifespan 里创建
+XHS_CLIENTS: list["XhsClient"] = []  # XHS_BROWSERS 里每种身份一个，程序启动时在 lifespan 里创建
+
+
+class XhsClient(AsyncSession):
+    """打开小红书笔记页面时，同时向 www.xiaohongshu.com 和 www.rednote.com（海外版）要同一条笔记，谁先给出笔记就用谁。
+    从国外的网络打开时，www.xiaohongshu.com 只会让你转到 www.rednote.com，先问它、再转过去要多等 0.5 到 0.9 秒。
+      打开的是 www.xiaohongshu.com 的网页 → 两个网站同时问：
+        先回来的网页里有笔记 → 用它，不再等另一个
+        先回来的网页里没有笔记，或者出错 → 等另一个；另一个也没有 → 返回 www.xiaohongshu.com 的结果（出错就报错）
+      打开的是别的地址（例如 xhslink.com 短链接） → 照常只问这一个
+    """
+
+    async def get(self, url, **kwargs):
+        if "://www.xiaohongshu.com/" not in url:
+            return await super().get(url, **kwargs)
+        first = asyncio.create_task(super().get(url, **kwargs))
+        other = asyncio.create_task(super().get(url.replace("://www.xiaohongshu.com/", "://www.rednote.com/", 1), **kwargs))
+        try:
+            for done in asyncio.as_completed([first, other]):
+                try:
+                    response = await done
+                    if response.ok and xhs.convert.run(response.text):
+                        return response
+                except Exception:
+                    continue
+            return await first
+        finally:
+            first.cancel()
+            other.cancel()
+
+
 XHS_LOCK = asyncio.Lock()  # 一次只读一条小红书笔记：读的时候要换身份，两条同时读会互相换掉
 
 
@@ -155,7 +185,7 @@ async def lifespan(_app: FastAPI):
         xhs = instance
         original_client = xhs.html.client
         XHS_CLIENTS[:] = [
-            AsyncSession(impersonate=name, timeout=20, verify=False, allow_redirects=True) for name in XHS_BROWSERS
+            XhsClient(impersonate=name, timeout=20, verify=False, allow_redirects=True) for name in XHS_BROWSERS
         ]
         try:
             yield

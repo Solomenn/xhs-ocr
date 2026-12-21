@@ -331,7 +331,9 @@ class App:
         # 清掉网页引擎里存着的旧页面和旧脚本：应用更新以后，它可能还用旧版本的 common.js（收藏页空白、图标显示成 undefined）。
         # 只清这两种缓存，知乎的登录 cookie 不动
         WKWebsiteDataStore.defaultDataStore().removeDataOfTypes_modifiedSince_completionHandler_(
-            {WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache}, NSDate.distantPast(), lambda: None
+            {WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache},
+            NSDate.distantPast(),
+            lambda: load(self.webview, BASE + "/"),  # 清完就把小窗口的页面加载好，第一次点图标时不用等
         )
         self.last_link = ""
         self.handler = MessageHandler.alloc().init()
@@ -351,8 +353,8 @@ class App:
 
         self.zhihu_logged_in = False  # 右键点图标时由 check_zhihu_login 更新
 
-        # 小窗口：页面加载完后读一次剪贴板
-        self.webview = make_webview(480, 680, handler=self.handler, on_finish=lambda _w: self.read_clipboard())
+        # 小窗口：页面在应用启动时加载（见上面清缓存那里）；加载完时小窗口已经打开了 → 读一次剪贴板
+        self.webview = make_webview(480, 680, handler=self.handler, on_finish=lambda _w: self.popover_ready())
         controller = NSViewController.alloc().init()
         controller.setView_(self.webview)
         self.popover = NSPopover.alloc().init()
@@ -382,10 +384,12 @@ class App:
         button = self.item.button()
         self.popover.showRelativeToRect_ofView_preferredEdge_(button.bounds(), button, NSMinYEdge)
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-        if not self.popover_loaded:
-            self.popover_loaded = True
-            load(self.webview, BASE + "/")  # 加载完后 make_webview 里的 on_finish 读剪贴板
-        else:
+        if self.popover_loaded:  # 页面还没加载完 → 不读，等加载完时 popover_ready 读
+            self.read_clipboard()
+
+    def popover_ready(self):
+        self.popover_loaded = True
+        if self.popover.isShown():
             self.read_clipboard()
 
     def read_clipboard(self):
@@ -630,6 +634,7 @@ class SelfTest:
         R, W = self.result, self.app.webview
 
         # 1. 小红书
+        yield from self.sleep(5)  # 和平时一样：应用已经开着，再点图标
         copy_text(self.xhs_link)
         began = time.time()
         self.app.show()
@@ -639,6 +644,7 @@ class SelfTest:
                 break
             yield from self.sleep(0.2)
         R["几秒后显示正文"] = round(time.time() - began, 1)
+        R["从输入链接到显示正文的秒数（页面自己量的）"] = yield from self.eval(W, "window.__readSeconds")
         clicked = time.time()
         yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click(); 1")
         while time.time() - clicked < 60 and not any(server.LIBRARY.glob("xhs-*/note.json")):

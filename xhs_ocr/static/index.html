@@ -85,6 +85,7 @@ async function extract() {
   const link = input.value.trim();
   if (!link) return;
   const myRun = ++run;
+  const began = performance.now();
   result.innerHTML = "";
   window.__state = "loading";
   setStatus(/zhihu\.com/.test(link) ? "正在打开知乎页面…" : "正在读取笔记…");
@@ -114,6 +115,7 @@ async function extract() {
 
   const view = renderNote(result, note, [starButton(note)]);
   window.allText = view.allText;
+  window.__readSeconds = (performance.now() - began) / 1000;  // GitHub Actions 自动测试读它：从输入链接到显示正文用了几秒
   if (note.saved) tell({ action: "library-changed" });  // 开了"读取后自动收藏"时，这条已经收藏好了
   if (note.images.length === 0) {
     window.__state = "done";
