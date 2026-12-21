@@ -8,7 +8,9 @@ uv run --with pyinstaller pyinstaller --noconfirm --clean --windowed \
   --name 图文提取 \
   --icon xhs_ocr/static/icon.png \
   --osx-bundle-identifier com.solomenn.xhs-ocr \
+  --paths . \
   --paths vendor/XHS-Downloader \
+  --collect-submodules xhs_ocr \
   --hidden-import source \
   --collect-submodules uvicorn \
   --collect-all curl_cffi \
