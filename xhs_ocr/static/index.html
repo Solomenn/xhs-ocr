@@ -57,6 +57,7 @@ function starButton(note) {
     note.saved = !note.saved;
     b.innerHTML = note.saved ? ICON.starFilled : ICON.star;
     b.title = note.saved ? "取消收藏" : "收藏";
+    tell({ action: "library-changed" });  // 主界面开着的话，马上更新
   }, false);
   return b;
 }
@@ -113,6 +114,7 @@ async function extract() {
 
   const view = renderNote(result, note, [starButton(note)]);
   window.allText = view.allText;
+  if (note.saved) tell({ action: "library-changed" });  // 开了"读取后自动收藏"时，这条已经收藏好了
   if (note.images.length === 0) {
     window.__state = "done";
     setStatus(note.type === "视频" ? "这是视频笔记，只有正文。" : "这个帖子没有图片。");

@@ -9,7 +9,7 @@ read_text(图片的字节) 返回 (这张图上识别出的文字, 用的是哪�
 DeepSeek 返回的文字是空的 → 也用 macOS 自带的文字识别再认一次
 识别完以后，有 key 时再用 DeepSeek 的对话模型把被图片宽度折断的行接回去，见 fix_line_breaks
 
-read_post_texts(一个帖子的所有图片) 是更好的做法：有 key 时把所有图片一次交给 DeepSeek 的对话模型，
+read_post_texts(一个帖子里连着的几张图片) 是更好的做法：有 key 时把这几张图片一次交给 DeepSeek 的对话模型，
 同时认字、接回折断的行、省掉每张图重复的标题；失败时返回 None，由调用的地方改用 read_text 一张一张识别。
 
 API key 先看环境变量 DEEPSEEK_API_KEY（服务器上用这个），再看钥匙串（Mac 上用这个，服务名是 xhs-ocr-deepseek），存法见 README。
@@ -72,11 +72,11 @@ def read_text(image_bytes: bytes) -> tuple[str, str]:
     return join_after_commas(text), engine
 
 
-POST_BATCH = 10  # 一次最多交给 DeepSeek 几张图片
+POST_BATCH = 10  # 一次最多交给 DeepSeek 几张图片（xhs_ocr/server.py 每次传来 OCR_GROUP 张，不会超过）
 
 
 def read_post_texts(images: list[bytes]) -> list[str] | None:
-    """把一个帖子的所有图片按顺序交给 DeepSeek 的对话模型，一次认出每张图上的文字，
+    """把一个帖子里连着的几张图片按顺序交给 DeepSeek 的对话模型，一次认出每张图上的文字，
     并且让它同时做两件事：把排版时被折断的行接回去；和前一张图开头重复的标题不再写一遍。
 
     返回每张图上的文字，张数和 images 一样；没有 key、请求出错、或者返回的张数不对 → 返回 None，
@@ -119,18 +119,23 @@ def read_post_batch(images: list[bytes], start: int, key: str) -> list[str] | No
     for image in images:
         content.append({"type": "image_url", "image_url": {"url": to_jpeg_data_url(image), "detail": "high"}})
     try:
-        response = requests.post(
-            DEEPSEEK_CHAT,
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "model": "deepseek-flash",
-                "messages": [{"role": "user", "content": content}],
-                "thinking": {"type": "disabled"},
-                "temperature": 0,
-                "stream": False,
-            },
-            timeout=240,
-        )
+        # 几组图片同时交，超过 DeepSeek 允许的同时请求数时返回 429：等 2 秒再发，最多发 15 次
+        for _ in range(15):
+            response = requests.post(
+                DEEPSEEK_CHAT,
+                headers={"Authorization": f"Bearer {key}"},
+                json={
+                    "model": "deepseek-flash",
+                    "messages": [{"role": "user", "content": content}],
+                    "thinking": {"type": "disabled"},
+                    "temperature": 0,
+                    "stream": False,
+                },
+                timeout=120,
+            )
+            if response.status_code != 429:
+                break
+            time.sleep(2)
         body = response.json()
         answer = body["choices"][0]["message"]["content"]
         # 模型偶尔会在 JSON 外面包一层 ```json ... ```，取第一个 { 到最后一个 } 之间的部分

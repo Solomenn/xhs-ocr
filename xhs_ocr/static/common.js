@@ -125,6 +125,7 @@ function addCopyableImage(pic, img) {
   img.title = "右键复制图片";
   img.addEventListener("contextmenu", async (event) => {
     event.preventDefault();
+    if (!img.naturalWidth) return;  // 图片还没下载完
     await copyImage(img);
     const tip = document.createElement("div");
     tip.className = "copied";
@@ -255,9 +256,33 @@ function commentsBlock(note, open) {
   return block;
 }
 
+// 每隔 0.4 秒问一次 /api/progress/帖子 ID（返回什么见 xhs_ocr/server.py 的 progress），直到每张图片都有结果：
+//   第 i 张图片能显示了 → 调用一次 onImage(i)
+//   第 i 张图上的文字识别完了，或者出错了 → 调用一次 onText(i, 文字, 出错原因)
+// alive() 返回 false（页面已经换成别的帖子）→ 不再问
+async function watchProgress(id, alive, onImage, onText) {
+  const shown = new Set(), settled = new Set();
+  while (alive()) {
+    let items = null;
+    try {
+      const res = await fetch(`/api/progress/${id}`);
+      if (res.ok) items = await res.json();
+      else if (res.status === 404) return;
+    } catch { /* 这一次没问到，下次再问 */ }
+    if (items && alive()) {
+      items.forEach((item, i) => {
+        if (item.image && !shown.has(i)) { shown.add(i); onImage(i); }
+        if ((item.text !== null || item.error) && !settled.has(i)) { settled.add(i); onText(i, item.text, item.error); }
+      });
+      if (settled.size === items.length) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+}
+
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
-// note.texts 没有值（小窗口里刚读取的帖子）→ 逐张请求 /api/ocr/帖子 ID/第几张 识别。
+// note.texts 没有值（小窗口里刚读取的帖子）→ 用 watchProgress 等，哪张图片下载完、识别完，就先显示哪张。
 // tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）。
 // 返回 result = { texts, allText, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
 // allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束。
@@ -293,13 +318,13 @@ function renderNote(root, note, tools = []) {
   root.append(card);
 
   const result = { texts, allText, done: null };
-  const jobs = note.images.map((src, i) => {
+  const rows = note.images.map((src, i) => {
     const row = document.createElement("div");
     row.className = "card row";
     const pic = document.createElement("div");
     pic.className = "pic";
     const img = document.createElement("img");
-    img.src = src;
+    if (note.texts) img.src = src;  // 刚读取的帖子等图片下载完再放（下面的 watchProgress）
     img.alt = `第 ${i + 1} 张图片`;
     addCopyableImage(pic, img);
     const text = document.createElement("div");
@@ -321,13 +346,14 @@ function renderNote(root, note, tools = []) {
     };
     if (note.texts) {
       show(note.texts[i]);
-      return Promise.resolve();
+    } else {
+      text.innerHTML = '<div class="spin"></div>';
     }
-    text.innerHTML = '<div class="spin"></div>';
-    return fetch(`/api/ocr/${note.id}/${i}`)
-      .then((r) => r.json())
-      .then((d) => show(d.text))
-      .catch(() => { text.innerHTML = '<span class="muted">识别失败</span>'; });
+    const fail = (error) => {
+      text.innerHTML = '<span class="muted"></span>';
+      text.firstChild.textContent = error;
+    };
+    return { row, img, src, show, fail };
   });
   // 知乎评论放在最后，默认收起
   const comments = commentsBlock(note, false);
@@ -337,6 +363,11 @@ function renderNote(root, note, tools = []) {
     box.append(comments);
     root.append(box);
   }
-  result.done = Promise.all(jobs);
+  result.done = note.texts || !rows.length ? Promise.resolve() : watchProgress(
+    note.id,
+    () => rows[0].row.isConnected,
+    (i) => { rows[i].img.src = rows[i].src; },
+    (i, text, error) => (error ? rows[i].fail(error) : rows[i].show(text)),
+  );
   return result;
 }

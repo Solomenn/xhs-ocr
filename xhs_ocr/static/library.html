@@ -425,16 +425,29 @@ function iconButton(icon, title, onClick, flash = true) {
 // 第 i 张图片：
 //   小红书 → 图片在左、图上的文字在右（小红书的内容主要在图上）
 //   知乎   → 图片居中，图上的文字收在"图上的文字"下面，点了才展开（知乎的图大多是配图）
-function figure(note, i) {
+// 图上的文字还没识别完（note.texts[i] 是 null，刚收藏的帖子会这样）→ 先写"正在识别…"，识别完由 show 换成文字
+// pic 是已经画好的图片，识别完重画这一块时接着用它，图片不用再加载一次
+function figure(note, i, pic = null) {
   const fig = document.createElement("figure");
   fig.className = note.source === "xhs" ? "side" : "inline";
-  const pic = document.createElement("div");
-  pic.className = "pic";
-  const img = document.createElement("img");
-  img.src = note.images[i];
-  img.alt = `第 ${i + 1} 张图片`;
-  addCopyableImage(pic, img);
+  if (!pic) {
+    pic = document.createElement("div");
+    pic.className = "pic";
+    const img = document.createElement("img");
+    img.loading = "lazy";  // 滚到附近才加载，图片多的帖子打开更快
+    img.decoding = "async";
+    if (!note.images[i].startsWith("/img/")) img.src = note.images[i];  // /img/ 的图片可能还在下载，下载完由 show 放进来
+    img.alt = `第 ${i + 1} 张图片`;
+    addCopyableImage(pic, img);
+  }
   fig.append(pic);
+  if (note.texts[i] === null) {
+    const wait = document.createElement("div");
+    wait.className = "label";
+    wait.textContent = "正在识别图上的文字…";
+    fig.append(wait);
+    return fig;
+  }
   const text = note.shownTexts[i];
   if (!text) return fig;
   const ocr = document.createElement("div");
@@ -533,6 +546,28 @@ function show(id) {
   }
   // 没有标记的图片（小红书的图片，或者旧版收藏的知乎图片）放在正文后面
   note.images.forEach((_, i) => { if (!placed.has(i)) art.append(figure(note, i)); });
+  // 刚收藏的帖子，图片还在下载、文字还在识别：哪张好了就先换上哪张
+  if (note.texts.includes(null) || note.images.some((src) => src.startsWith("/img/"))) {
+    const pics = {};
+    art.querySelectorAll("figure .pic").forEach((pic) => { pics[pic.querySelector("img").alt.match(/\d+/)[0] - 1] = pic; });
+    watchProgress(
+      note.id,
+      () => head.isConnected,
+      (i) => { const img = pics[i].querySelector("img"); if (!img.getAttribute("src")) img.src = note.images[i]; },
+      (i, text, error) => {
+        if (error) {
+          const wait = pics[i].parentNode.querySelector(":scope > .label");
+          if (wait) wait.textContent = error;
+          return;
+        }
+        if (note.texts[i] !== null) return;
+        note.texts[i] = text;
+        note.shownTexts = dropRepeatedHeads(note.texts.map(ocrText));
+        const old = pics[i].parentNode;
+        old.replaceWith(figure(note, i, pics[i]));
+      },
+    );
+  }
   const comments = commentsBlock(note, true);
   if (comments) art.append(comments);
   window.scrollTo(0, 0);
@@ -545,16 +580,17 @@ async function loadFolders() {
   drawToc();
 }
 
+// 读出最新的收藏。右边正在看的帖子还在 → 右边不动，只更新左边的列表；不在了（取消收藏了）→ 右边换成第一条
 async function load() {
   notes = await (await fetch("/api/library")).json();
   await loadFolders();
   drawTabs();
-  show(notes.some((n) => n.id === current) ? current : notes[0] && notes[0].id);
+  if (!current || !notes.some((n) => n.id === current)) show(notes[0] && notes[0].id);
   window.__libraryCount = notes.length;  // GitHub Actions 自动测试读它
 }
 
 q.oninput = drawToc;
-// 主界面每次打开时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
+// 主界面每次打开时、在小窗口里收藏或取消收藏时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
 window.reloadLibrary = load;
 load();
 </script>

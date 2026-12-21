@@ -11,6 +11,7 @@
   copy-image    把一张图片写进系统剪贴板
   copy-rich     把一个帖子的标题、正文、所有图片和图上的文字按顺序一次写进系统剪贴板（见 copy_rich）
   open-library  打开主界面
+  library-changed 在小窗口里收藏或取消收藏了一条帖子：主界面开着的话，更新它的列表
   zhihu-login   打开登录窗口
   open-url      用默认浏览器打开原帖
 """
@@ -66,10 +67,10 @@ from AppKit import (
     NSWindowStyleMaskTitled,
     NSWorkspace,
 )
-from Foundation import NSAttributedString, NSData, NSMutableAttributedString, NSMakeRect, NSMakeSize, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
+from Foundation import NSAttributedString, NSData, NSDate, NSMutableAttributedString, NSMakeRect, NSMakeSize, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
 from PIL import Image
 from PyObjCTools import AppHelper
-from WebKit import WKWebsiteDataStore, WKWebView, WKWebViewConfiguration
+from WebKit import WKWebsiteDataStore, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebView, WKWebViewConfiguration
 
 from . import server
 from .ocr import KEYCHAIN_SERVICE, deepseek_key
@@ -138,7 +139,10 @@ def copy_rich(blocks: list[dict]):
     pages, texts = [], []
     for n, block in enumerate(blocks):
         if "image" in block:
-            picture = Image.open(BytesIO(image_bytes(str(block["image"])))).convert("RGB")
+            try:
+                picture = Image.open(BytesIO(image_bytes(str(block["image"])))).convert("RGB")
+            except Exception:  # 这张图片没下载下来：跳过它，其余照常复制
+                continue
             width = min(480, picture.width)
             # 文本编辑等 app 不看 setBounds_，按图片里记的 DPI 决定显示多大：
             # 记成 72 × 原宽 / 480，原图 1080 像素宽时显示成 480 点宽，像素不变
@@ -324,6 +328,11 @@ class ClickTarget(NSObject):
 
 class App:
     def __init__(self):
+        # 清掉网页引擎里存着的旧页面和旧脚本：应用更新以后，它可能还用旧版本的 common.js（收藏页空白、图标显示成 undefined）。
+        # 只清这两种缓存，知乎的登录 cookie 不动
+        WKWebsiteDataStore.defaultDataStore().removeDataOfTypes_modifiedSince_completionHandler_(
+            {WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache}, NSDate.distantPast(), lambda: None
+        )
         self.last_link = ""
         self.handler = MessageHandler.alloc().init()
         self.handler.app = self
@@ -504,6 +513,9 @@ class App:
             copy_rich([dict(b) for b in message["blocks"]])
         elif action == "open-library":
             self.open_library()
+        elif action == "library-changed":
+            if self.library_webview is not None:
+                self.library_webview.evaluateJavaScript_completionHandler_("window.reloadLibrary && window.reloadLibrary()", None)
         elif action == "zhihu-login":
             self.zhihu_login()
         elif action == "open-url":
@@ -548,7 +560,7 @@ def check_rich_clipboard(out: Path, name: str) -> dict:
 
 class SelfTest:
     """GitHub Actions 里自动测试，按顺序做三件事，每件都截图：
-    1. 小红书：把链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"复制全部文字"、"复制全部图文"、右键点图片，检查剪贴板 → 点"收藏"检查收藏文件夹
+    1. 小红书：把链接放进剪贴板 → 打开小窗口 → 正文一出来就点"收藏"，检查收藏里马上有这条 → 等识别完 → 点"复制全部文字"、"复制全部图文"、右键点图片，检查剪贴板
     2. 知乎：打开"读取后自动收藏" → 把链接放进剪贴板 → 打开小窗口 → 等识别完 → 不点星星，检查已经自动收藏、正文里有图片位置的标记
     3. 主界面：打开，检查里面有刚才收藏的两条，逐屏截主界面窗口（知乎和小红书各几屏）；
        再多选这两条、新建文件夹"测试文件夹"，检查两条都进了这个文件夹
@@ -619,8 +631,23 @@ class SelfTest:
 
         # 1. 小红书
         copy_text(self.xhs_link)
+        began = time.time()
         self.app.show()
+        # 正文一出来就点星星（这时图片和文字还没好），收藏里应该马上有这条帖子
+        while time.time() - began < 60:
+            if (yield from self.eval(W, "!!document.querySelector(\"button[title='收藏']\")")):
+                break
+            yield from self.sleep(0.2)
+        R["几秒后显示正文"] = round(time.time() - began, 1)
+        clicked = time.time()
+        yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click(); 1")
+        while time.time() - clicked < 60 and not any(server.LIBRARY.glob("xhs-*/note.json")):
+            yield
+        R["点星星几秒后收藏里有这条"] = round(time.time() - clicked, 1)
+        yield from self.sleep(1)
+        R["点星星后的星星"] = yield from self.eval(W, "document.querySelector(\"button[title='取消收藏']\") ? '实心（已收藏）' : '空心'")
         R["小红书"] = yield from self.wait_state(300)
+        R["几秒后文字全部识别完"] = round(time.time() - began, 1)
         R["小红书状态文字"] = yield from self.eval(W, "document.getElementById('status').textContent")
         yield from self.eval(W, "document.querySelector(\"button[title^='复制全部文字']\").click()")
         yield from self.sleep(1)
@@ -633,11 +660,10 @@ class SelfTest:
         yield from self.eval(W, "document.querySelector('.pic img').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); 1")
         yield from self.sleep(1)
         R["复制图片后剪贴板里的类型"] = [str(t) for t in NSPasteboard.generalPasteboard().types() or []]
-        yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click()")
-        yield from self.sleep(3)
+        yield from self.sleep(1)
         R["收藏文件夹"] = sorted(p.name for p in server.LIBRARY.iterdir()) if server.LIBRARY.exists() else []
         for path in server.LIBRARY.glob("xhs-*/note.json"):
-            R["收藏里每张图片识别出的字数"] = [len(i["text"]) for i in json.loads(path.read_text())["images"]]
+            R["收藏里每张图片识别出的字数"] = [len(i["text"] or "") for i in json.loads(path.read_text())["images"]]
         yield from self.popover_top()
         self.screenshot("1-小红书-小窗口.png")
 
@@ -669,6 +695,13 @@ class SelfTest:
         yield from self.sleep(4)
         L = self.app.library_webview
         R["主界面里的收藏数"] = yield from self.eval(L, "window.__libraryCount")
+        # 主界面开着时，在小窗口里取消收藏、再收藏（小窗口里现在是知乎那条），主界面的列表应该自己跟着变
+        counts = []
+        for title in ("取消收藏", "收藏"):
+            yield from self.eval(W, f"document.querySelector(\"button[title='{title}']\").click(); 1")
+            yield from self.sleep(2)
+            counts.append((yield from self.eval(L, "document.querySelectorAll('#toc li a').length")))
+        R["主界面开着时取消收藏、再收藏后列表里的条数"] = counts
         # 每一屏：(先在主界面里执行的脚本, 截图文件名)；按来源点左边列表里的那一条（列表里的小字以"知乎"或"小红书"开头）
         top = "[...document.querySelectorAll('#toc li a')].find(a => a.querySelector('span').textContent.startsWith('{}')).click(); window.scrollTo(0, 0)"
         to_figure = "document.querySelectorAll('figure')[{}].scrollIntoView(); window.scrollBy(0, -70)"
@@ -726,6 +759,9 @@ class SelfTest:
             R.get("小红书") == "done"
             and len(R.get("复制全部文字", "")) > 10
             and any("tiff" in t or "png" in t for t in R.get("复制图片后剪贴板里的类型", []))
+            and R.get("点星星几秒后收藏里有这条", 60) < 3
+            and R.get("点星星后的星星", "").startswith("实心")
+            and R.get("主界面开着时取消收藏、再收藏后列表里的条数") == [1, 2]
             and any(name.startswith("xhs-") for name in R.get("收藏文件夹", []))
             and all(R.get("收藏里每张图片识别出的字数", [0]))
             and R.get("知乎") == "done"

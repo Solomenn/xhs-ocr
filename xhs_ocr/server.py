@@ -5,13 +5,14 @@ Mac 上由菜单栏程序启动；服务器上用 python -m xhs_ocr --server-onl
 POST   /api/note           页面传来用户贴进的链接（或整段分享文字）
                            小红书链接 → 调用 XHS-Downloader 读取这条笔记
                            知乎链接   → 调用 ZHIHU_FETCHER（Mac 上用 macOS 的网页引擎、服务器上用 Chromium 打开链接读取）
-                           → 下载每张图片，存进内存里的 IMAGES
+                           → 图片在后台下载，存进内存里的 IMAGES，不等下载完
                            → 返回帖子 ID、标题、正文、作者、每张图片的地址、是否已收藏
-GET    /img/{id}/{i}       返回 IMAGES 里第 i 张图片的字节，给页面显示
-GET    /api/ocr/{id}/{i}   识别 IMAGES 里第 i 张图片上的文字，返回这段文字
+GET    /img/{id}/{i}       返回第 i 张图片的字节，给页面显示；还没下载完就等它下载完
+GET    /api/ocr/{id}/{i}   识别第 i 张图片上的文字，识别完返回这段文字
+GET    /api/progress/{id}  每张图片下载完没有、识别出的文字，马上返回；页面隔一会儿问一次
 
 收藏（存在 LIBRARY/帖子 ID/ 里：note.json 加上每张图片的文件；LIBRARY 在哪见下面的 LIBRARY）
-POST   /api/library/{id}   收藏 IMAGES 里的这条帖子；还没识别的图片先识别完再存
+POST   /api/library/{id}   收藏这条帖子，马上返回；图片和图上的文字在后台补进收藏
 DELETE /api/library/{id}   取消收藏，删掉这个文件夹
 GET    /api/library        返回所有收藏，按左边列表里的顺序（手动拖动排过的按手动顺序，其余最新收藏的在前）
 POST   /api/library-order  存手动排的顺序
@@ -103,10 +104,12 @@ ZHIHU_LINK = re.compile(r"zhihu\.com")
 
 # 最近读取的帖子，程序关掉就清空，只存最近 KEEP_NOTES 条：
 #   NOTES[帖子 ID]  = /api/note 返回的内容（标题、正文、作者……），收藏时写进 note.json
-#   IMAGES[帖子 ID] = [(第 0 张图片的字节, 它的类型), (第 1 张……), ...]
+#   IMAGES[帖子 ID] = [(第 0 张图片的字节, 它的类型), (第 1 张……), ...]，还没下载完的那张是 None
+#   DOWNLOADS[帖子 ID] = [下载第 0 张图片的任务, 下载第 1 张的任务, ...]
 #   TEXTS[帖子 ID]  = {第几张: 识别出的文字}，识别过的不再识别第二次
 NOTES: dict[str, dict] = {}
-IMAGES: dict[str, list[tuple[bytes, str]]] = {}
+IMAGES: dict[str, list[tuple[bytes, str] | None]] = {}
+DOWNLOADS: dict[str, list[asyncio.Task]] = {}
 TEXTS: dict[str, dict[int, str]] = {}
 KEEP_NOTES = 20
 
@@ -142,8 +145,9 @@ XHS_LOCK = asyncio.Lock()  # 一次只读一条小红书笔记：读的时候要
 async def lifespan(_app: FastAPI):
     global xhs
     async with XHS(
-        image_format="PNG",  # 图片要 PNG 原图，识别文字更准
-        avg_delay=0.5,  # XHS-Downloader 每次请求后等的平均秒数，默认 6 秒，这里只读一条笔记，用不着等那么久
+        image_format="JPEG",  # 尺寸和 PNG 一样，文件小得多：一条 7 张图的笔记，PNG 共 28 MB，JPEG 共 5 MB
+        avg_delay=0.1,  # XHS-Downloader 每次请求后等的平均秒数，默认 6 秒，这里只读一条笔记，用不着等那么久
+        max_retry=1,  # 一次请求失败后再试几次，默认 5 次；读不到时换另一种身份还会再试（见 read_xhs）
         download_record=False,  # 不记录"下载过哪些笔记"，同一条笔记可以反复读
         record_data=False,
         language="zh_CN",
@@ -268,33 +272,33 @@ async def note(request: NoteRequest):
 
     urls = data.pop("image_urls")
     referer = "https://www.zhihu.com/" if data["source"] == "zhihu" else ""
-    images = await download_all(urls, referer)
     note_id = data["id"]
+    NOTES.pop(note_id, None)  # 重新读取的帖子算最新的
     NOTES[note_id] = data
-    IMAGES[note_id] = images
+    # 图片在后台下载，这里不等：正文先返回给页面，每张图片下载完一张显示一张（见 image）
+    IMAGES[note_id] = [None] * len(urls)
+    DOWNLOADS[note_id] = [
+        asyncio.create_task(download_one(IMAGES[note_id], i, url, referer)) for i, url in enumerate(urls)
+    ]
     TEXTS[note_id] = {}
     POST_JOBS.pop(note_id, None)  # 同一个帖子重新读取时，图片也重新识别
+    TEXT_TASKS.pop(note_id, None)
     while len(NOTES) > KEEP_NOTES:
         oldest = next(iter(NOTES))
-        for cache in (NOTES, IMAGES, TEXTS, POST_JOBS):
+        for cache in (NOTES, IMAGES, DOWNLOADS, TEXTS, POST_JOBS, TEXT_TASKS):
             cache.pop(oldest, None)
 
     saved = (LIBRARY / note_id / "note.json").exists()
     # 设置里开了"读取后自动收藏"（见下面的 read_settings）：
-    #   这条还没收藏 → 在后台收藏（等图片上的文字识别完再存），放进"未分类"；返回的 saved 是 True，小窗口里的星星直接是实心的
+    #   这条还没收藏 → 马上收藏，放进"未分类"
     #   已经收藏过   → 不动，还在原来的文件夹里
     if not saved and read_settings()["auto_save"]:
-        task = asyncio.create_task(save(note_id))
-        AUTO_SAVES.add(task)
-        task.add_done_callback(AUTO_SAVES.discard)
+        await save(note_id)
         saved = True
     return data | {
-        "images": [f"/img/{note_id}/{i}" for i in range(len(images))],
+        "images": [f"/img/{note_id}/{i}" for i in range(len(urls))],
         "saved": saved,
     }
-
-
-AUTO_SAVES: set[asyncio.Task] = set()  # 正在后台进行的自动收藏；存着它们，免得还没做完就被 Python 回收
 
 
 async def read_xhs(link: str) -> dict:
@@ -305,6 +309,16 @@ async def read_xhs(link: str) -> dict:
     async with XHS_LOCK:
         for client in XHS_CLIENTS:
             xhs.html.client = client
+            # 分享文字里是 xhslink.com 短链接 → 先问它指向哪个地址，再读那个地址；
+            # 直接交给 XHS-Downloader 的话，它会把整个网页打开两遍。没问到 → 照原样交给它
+            if short := xhs.SHORT.search(link):
+                try:
+                    response = await client.get(short.group(), allow_redirects=False)
+                    target = response.headers.get("location") or ""
+                    if xhs.SHARE.search(target) or xhs.LINK_XHS.search(target):
+                        link = target
+                except Exception:
+                    pass
             results = await xhs.extract(link, download=False, check_record=False)
             data = next((r for r in results if r.get("作品ID")), None)
             if data is not None:
@@ -387,79 +401,150 @@ async def download(url: str, referer: str) -> tuple[bytes, str]:
 DOWNLOAD_SLOTS = asyncio.Semaphore(6)
 
 
-async def download_all(urls: list[str], referer: str) -> list[tuple[bytes, str]]:
-    """下载一个帖子的所有图片，按 urls 的顺序返回。
-    每张图片最多下载 3 次：
+async def download_one(images: list, index: int, url: str, referer: str) -> tuple[bytes, str]:
+    """下载一个帖子的第 index 张图片，放进 images[index]，并返回它。
+    最多下载 3 次：
       某次成功 → 用这次的结果
-      3 次都失败 → 停下，告诉用户第几张图片没下载下来
+      3 次都失败 → 报错，页面上这张图片的位置写明没下载下来，其余图片照常显示
     例子：一篇知乎文章有 32 张图片 → 每次最多 6 张同时下载；第 20 张第一次超时 → 再下载一次，成功就继续
     """
-
-    async def one(index: int, url: str) -> tuple[bytes, str]:
-        async with DOWNLOAD_SLOTS:
-            for attempt in range(3):
-                try:
-                    return await download(url, referer)
-                except Exception:
-                    if attempt == 2:
-                        raise HTTPException(
-                            502, f"第 {index + 1} 张图片下载了 3 次都没成功，请过一会儿再读取一次。"
-                        )
-                    await asyncio.sleep(1)
-
-    return await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))
+    async with DOWNLOAD_SLOTS:
+        for attempt in range(3):
+            try:
+                images[index] = await download(url, referer)
+                return images[index]
+            except Exception:
+                if attempt == 2:
+                    raise HTTPException(502, f"第 {index + 1} 张图片下载了 3 次都没成功，请过一会儿再读取一次。")
+                await asyncio.sleep(1)
 
 
-def get_image(note_id: str, index: int) -> tuple[bytes, str]:
+def saved_record(note_id: str) -> dict | None:
+    """收藏文件夹里这条帖子的 note.json；没收藏，或者 note.json 坏了 → None。"""
     try:
-        return IMAGES[note_id][index]
-    except (KeyError, IndexError):
-        raise HTTPException(404, "这张图片已经不在内存里了，请重新读取这个帖子")
+        return json.loads((library_dir(note_id) / "note.json").read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+async def get_image(note_id: str, index: int) -> tuple[bytes, str]:
+    """第 index 张图片的字节和类型：
+    最近读取的帖子 → 还没下载完就等它下载完，返回内存里的
+    不在内存里、但收藏了 → 读收藏文件夹里的图片文件
+    都没有 → 告诉用户重新读取
+    """
+    if 0 <= index < len(DOWNLOADS.get(note_id, [])):
+        return await asyncio.shield(DOWNLOADS[note_id][index])
+    record = saved_record(note_id)
+    if record and 0 <= index < len(record["images"]) and record["images"][index]["file"]:
+        path = library_dir(note_id) / record["images"][index]["file"]
+        if path.exists():
+            content = path.read_bytes()
+            return content, image_type(content)
+    raise HTTPException(404, "这张图片已经不在内存里了，请重新读取这个帖子")
 
 
 @app.get("/img/{note_id}/{index}")
 async def image(note_id: str, index: int):
-    content, media_type = get_image(note_id, index)
+    content, media_type = await get_image(note_id, index)
     return Response(content, media_type=media_type)
 
 
-# POST_JOBS[帖子 ID] = 把这个帖子所有图片一次交给 DeepSeek 的那个任务；同一个帖子只交一次
-POST_JOBS: dict[str, asyncio.Task] = {}
+# 识别文字时，每 OCR_GROUP 张图片一组交给 DeepSeek，几组同时进行：先识别完的一组先显示
+# POST_JOBS[帖子 ID] = {第几组: 识别这一组的任务}；同一组只交一次
+OCR_GROUP = 3
+POST_JOBS: dict[str, dict[int, asyncio.Task]] = {}
+OCR_SLOTS = asyncio.Semaphore(4)  # 最多同时交 4 组
 
 
 async def ocr_text(note_id: str, index: int) -> str:
     """返回这个帖子第 index 张图片上的文字：
     TEXTS 里已经有 → 直接返回
-    还没有 → 等"整个帖子的图片一次交给 DeepSeek"这个任务（第一张图的请求来时启动，后面的请求等同一个任务）
-      任务成功 → 每张图的文字都存进了 TEXTS，返回第 index 张
+    还没有 → 等"这一组图片一次交给 DeepSeek"的任务（组里第一张图开始识别时启动，同组的其他图等同一个任务）
+      任务成功 → 这一组每张图的文字都存进了 TEXTS，返回第 index 张
       任务失败（没有 key、出错、张数对不上） → 这一张单独用 read_text 识别，存进 TEXTS 再返回
-    例子：小窗口同时请求第 0 到第 6 张 → 只发一次请求，7 张图一起交给 DeepSeek，7 个请求都等它
+    这条帖子已经收藏、收藏里这张图还没有文字 → 顺便写进收藏
+    例子：帖子有 12 张图，页面第一次问进度时第 0 到第 11 张同时开始 → 分成 4 组同时识别，第 0、1、2 张等第 0 组
     """
     cached = TEXTS.setdefault(note_id, {})
-    if index in cached:
-        return cached[index]
-    if note_id not in POST_JOBS:
-        POST_JOBS[note_id] = asyncio.create_task(read_whole_post(note_id))
-    await POST_JOBS[note_id]
     if index not in cached:
-        content, _ = get_image(note_id, index)
-        text, engine = await asyncio.to_thread(read_text, content)
-        ENGINES_USED.append(engine)
-        cached[index] = text
+        jobs = POST_JOBS.setdefault(note_id, {})
+        group = index // OCR_GROUP
+        if group not in jobs:
+            jobs[group] = asyncio.create_task(read_group(note_id, group, cached))
+        await asyncio.shield(jobs[group])
+        if index not in cached:
+            content, _ = await get_image(note_id, index)
+            text, engine = await asyncio.to_thread(read_text, content)
+            ENGINES_USED.append(engine)
+            cached[index] = text
+    record = saved_record(note_id)
+    if record and index < len(record["images"]) and record["images"][index]["text"] is None:
+        record["images"][index]["text"] = cached[index]
+        write_record(note_id, record)
     return cached[index]
 
 
-async def read_whole_post(note_id: str):
-    images = [content for content, _ in IMAGES.get(note_id, [])]
-    texts = await asyncio.to_thread(read_post_texts, images)
+async def read_group(note_id: str, group: int, cached: dict[int, str]):
+    """识别第 group 组图片，文字放进 cached。组里有图片没下载下来时什么都不放，由 ocr_text 一张一张识别。"""
+    record = saved_record(note_id)
+    count = len(DOWNLOADS[note_id]) if note_id in DOWNLOADS else len(record["images"]) if record else 0
+    indexes = range(group * OCR_GROUP, min((group + 1) * OCR_GROUP, count))
+    try:
+        images = [(await get_image(note_id, i))[0] for i in indexes]
+    except HTTPException:
+        return
+    async with OCR_SLOTS:
+        texts = await asyncio.to_thread(read_post_texts, images)
     if texts is not None:
-        TEXTS.setdefault(note_id, {}).update(enumerate(texts))
+        cached.update(zip(indexes, texts))
         ENGINES_USED.extend(["deepseek-整帖"] * len(texts))
+
+
+# TEXT_TASKS[帖子 ID] = {第几张: 识别这一张的任务}；页面问进度、收藏都用同一个任务，一张图只识别一次
+TEXT_TASKS: dict[str, dict[int, asyncio.Task]] = {}
+
+
+def text_task(note_id: str, index: int) -> asyncio.Task:
+    tasks = TEXT_TASKS.setdefault(note_id, {})
+    if index not in tasks:
+        tasks[index] = asyncio.create_task(ocr_text(note_id, index))
+    return tasks[index]
 
 
 @app.get("/api/ocr/{note_id}/{index}")
 async def ocr(note_id: str, index: int):
-    return {"text": await ocr_text(note_id, index)}
+    return {"text": await asyncio.shield(text_task(note_id, index))}
+
+
+@app.get("/api/progress/{note_id}")
+async def progress(note_id: str):
+    """这条帖子的图片下载和文字识别进行到哪了，马上返回，不等；还没开始识别的图片在这里开始识别。
+    返回一个列表，每张图片一项：
+      {"image": 图片能不能显示了, "text": 图上的文字, "error": 出错原因}
+      text 是 null → 还没识别完；error 不是空的 → 这张图没下载下来，或者没识别成
+    页面每隔 0.4 秒问一次（common.js 的 watchProgress）。为什么不让页面直接等 /api/ocr 返回：
+    网页同时只能有 6 个没返回的请求，12 张图就占满了，这时点星星、加载图片都要排队等识别完
+    """
+    record = saved_record(note_id)
+    downloads = DOWNLOADS.get(note_id)
+    if downloads is None and record is None:
+        raise HTTPException(404, "这个帖子已经不在内存里了，请重新读取")
+    result = []
+    for i in range(len(record["images"]) if downloads is None else len(downloads)):
+        ready = downloads is None or (downloads[i].done() and downloads[i].exception() is None)
+        text, error = None, ""
+        if downloads is None and record["images"][i]["text"] is not None:
+            text = record["images"][i]["text"]
+        else:
+            task = text_task(note_id, i)
+            if task.done():
+                if task.exception() is None:
+                    text = task.result()
+                else:
+                    error = str(getattr(task.exception(), "detail", "") or "识别失败")
+        result.append({"image": ready, "text": text, "error": error})
+    return result
 
 
 # ---------- 服务器上登录知乎 ----------
@@ -494,6 +579,17 @@ async def zhihu_status():
 EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 
 
+def image_type(content: bytes) -> str:
+    """看图片开头几个字节判断它是什么格式（小红书有时把图片的类型写成 application/octet-stream）。"""
+    if content.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if content.startswith(b"GIF8"):
+        return "image/gif"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
 def library_dir(note_id: str) -> Path:
     # 帖子 ID 只能是字母、数字和 -，防止 ../ 之类的路径跳出收藏文件夹
     if not re.fullmatch(r"[A-Za-z0-9-]+", note_id):
@@ -501,20 +597,49 @@ def library_dir(note_id: str) -> Path:
     return LIBRARY / note_id
 
 
+def write_record(note_id: str, record: dict) -> None:
+    (library_dir(note_id) / "note.json").write_text(json.dumps(record, ensure_ascii=False, indent=2))
+
+
 @app.post("/api/library/{note_id}")
 async def save(note_id: str):
+    """收藏：先把 note.json 写好马上返回，主界面里立刻就有这条帖子；图片和图上的文字在后台补（finish_save）。
+    note.json 里 images 的每一项是 {"file": 图片文件名, "text": 图上的文字}，两个都先是 null：
+      file 是 null → 图片还没存好，主界面用内存里的图片（/img/ 地址）
+      text 是 null → 文字还没识别，主界面显示转圈，打开这条帖子时会请求 /api/progress 接着识别
+    """
     if note_id not in NOTES:
         raise HTTPException(404, "这个帖子已经不在内存里了，请重新读取后再收藏")
-    folder = library_dir(note_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    images = []
-    for i, (content, media_type) in enumerate(IMAGES[note_id]):
-        name = f"{i}.{EXTENSIONS.get(media_type.split(';')[0].strip(), 'png')}"
-        (folder / name).write_bytes(content)
-        images.append({"file": name, "text": await ocr_text(note_id, i)})
-    record = NOTES[note_id] | {"saved_at": time.strftime("%Y-%m-%d %H:%M"), "images": images}
-    (folder / "note.json").write_text(json.dumps(record, ensure_ascii=False, indent=2))
+    library_dir(note_id).mkdir(parents=True, exist_ok=True)
+    saved_at = time.strftime("%Y-%m-%d %H:%M")
+    images = [{"file": None, "text": TEXTS[note_id].get(i)} for i in range(len(IMAGES[note_id]))]
+    write_record(note_id, NOTES[note_id] | {"saved_at": saved_at, "images": images})
+    task = asyncio.create_task(finish_save(note_id, list(DOWNLOADS[note_id])))
+    SAVES.add(task)
+    task.add_done_callback(SAVES.discard)
     return {"saved": True}
+
+
+SAVES: set[asyncio.Task] = set()  # 正在后台补图片和文字的收藏；存着它们，免得还没做完就被 Python 回收
+
+
+async def finish_save(note_id: str, downloads: list[asyncio.Task]):
+    """把每张图片存成文件，再识别每张图片上的文字（ocr_text 会写进 note.json）。
+    中途取消了收藏 → 停下，不把文件夹写回来；某张图片没下载下来或没识别成 → 跳过这张，继续下一张
+    """
+
+    async def keep_file(index: int, download: asyncio.Task):
+        content, _ = await asyncio.shield(download)
+        record = saved_record(note_id)
+        if record:
+            name = f"{index}.{EXTENSIONS[image_type(content)]}"
+            (library_dir(note_id) / name).write_bytes(content)
+            record["images"][index]["file"] = name
+            write_record(note_id, record)
+
+    await asyncio.gather(*(keep_file(i, d) for i, d in enumerate(downloads)), return_exceptions=True)
+    if saved_record(note_id):
+        await asyncio.gather(*(asyncio.shield(text_task(note_id, i)) for i in range(len(downloads))), return_exceptions=True)
 
 
 @app.delete("/api/library/{note_id}")
@@ -531,9 +656,14 @@ async def library():
     notes = []
     folder_of = read_folders()["of"]
     for path in LIBRARY.glob("*/note.json") if LIBRARY.exists() else []:
-        record = json.loads(path.read_text())
+        record = saved_record(path.parent.name)
+        if record is None:  # note.json 坏了：跳过这一条，其余收藏照常显示
+            continue
         record["texts"] = [i["text"] for i in record["images"]]
-        record["images"] = [f"/lib/{record['id']}/{i['file']}" for i in record["images"]]
+        record["images"] = [
+            f"/lib/{record['id']}/{i['file']}" if i["file"] else f"/img/{record['id']}/{n}"
+            for n, i in enumerate(record["images"])
+        ]
         record["folder"] = folder_of.get(record["id"], "")
         notes.append(record)
     # 先按收藏时间排，最新收藏的在前；saved_at 只精确到分钟，同一分钟收藏的几条再按 note.json 写入的时间排
