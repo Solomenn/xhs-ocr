@@ -68,6 +68,18 @@ function plainText(text) {
   return (text || "").replace(/\n*\[\[图片\d+\]\]\n*/g, "\n\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// 去掉小红书的话题标签（"#保持美丽的秘诀" 这种：行首或空格后面的 # 加一串不含空格的字），去完变空的行也删掉。
+// 正文默认不显示、不复制这些标签；收藏里照样保存，搜索照样能搜到。
+// 例子："今天的穿搭\n#穿搭 #日常" → "今天的穿搭"；"学 C# 编程" 里的 # 前面不是空格，不动
+function stripTags(text) {
+  return (text || "")
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)#[^\s#]+(?=\s|$)/g, "$1").replace(/\s+$/, ""))
+    .filter((line, i, all) => line.trim() || (i > 0 && all[i - 1].trim()))
+    .join("\n")
+    .trim();
+}
+
 // 图上识别出的文字：DeepSeek 常在每行之间多空一行，显示和复制时去掉空行，一行接一行
 function ocrText(text) {
   return (text || "").replace(/\n\s*\n+/g, "\n").trim();
@@ -97,6 +109,27 @@ function dropRepeatedHeads(texts) {
   });
 }
 
+// 把一张图片放进 pic 里，并让它能复制：
+//   在 Mac 菜单栏程序里 → 右键点图片直接复制，图片上闪一下"已复制"，不放复制按钮
+//   在浏览器里（例如 iPhone，没有右键）→ 图片右上角放一个复制按钮
+function addCopyableImage(pic, img) {
+  pic.append(img);
+  if (!native) {
+    pic.append(button(ICON.image, "复制图片", () => copyImage(img)));
+    return;
+  }
+  img.title = "右键复制图片";
+  img.addEventListener("contextmenu", async (event) => {
+    event.preventDefault();
+    await copyImage(img);
+    const tip = document.createElement("div");
+    tip.className = "copied";
+    tip.textContent = "已复制";
+    pic.append(tip);
+    setTimeout(() => tip.remove(), 1000);
+  });
+}
+
 // "复制全部文字"复制出来的内容：正文和每张图上的文字分开，各自带一行标题。
 // body：标题加正文；imageTexts：每张图上的文字（没识别出文字的图是空字符串，跳过）
 // 例子："正文\n女生悄悄变美的6个习惯！\n#保持美丽的秘诀……\n\n图 2 上的文字\n1.头发\n发质很影响……"
@@ -114,7 +147,7 @@ function joinAllText(body, imageTexts) {
 // allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束。
 function renderNote(root, note, tools = []) {
   root.innerHTML = "";
-  const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
+  const body = [note.title, stripTags(plainText(note.desc))].filter(Boolean).join("\n\n");
   const texts = [body];  // texts[0] 是正文，texts[i + 1] 是第 i 张图片上的文字
   const allText = () => joinAllText(body, texts.slice(1).map((t) => t || ""));
 
@@ -134,7 +167,7 @@ function renderNote(root, note, tools = []) {
   meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at && "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
   const desc = document.createElement("div");
   desc.className = "text";
-  desc.textContent = [plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
+  desc.textContent = stripTags(plainText(note.desc));
   card.append(toolbar, h1, meta, desc);
   root.append(card);
 
@@ -146,7 +179,7 @@ function renderNote(root, note, tools = []) {
     const img = document.createElement("img");
     img.src = src;
     img.alt = `第 ${i + 1} 张图片`;
-    pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
+    addCopyableImage(pic, img);
     const text = document.createElement("div");
     text.className = "text";
     const rowTools = document.createElement("div");

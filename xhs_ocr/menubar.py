@@ -390,7 +390,7 @@ def main_menu():
 
 class SelfTest:
     """GitHub Actions 里自动测试，按顺序做三件事，每件都截图：
-    1. 小红书：把链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"复制全部文字""复制图片"检查剪贴板 → 点"收藏"检查收藏文件夹
+    1. 小红书：把链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"复制全部文字"、右键点图片，检查剪贴板 → 点"收藏"检查收藏文件夹
     2. 知乎：把专栏文章链接放进剪贴板 → 打开小窗口 → 等识别完 → 点"收藏"，检查正文里有图片位置的标记
     3. 主界面：打开，检查里面有刚才收藏的两条，逐屏截主界面窗口（知乎和小红书各几屏）
     图片上的文字用哪种识别只记录（每张图片用的识别），不算进通过与否：DeepSeek 余额不足时会退回用 macOS 自带的文字识别
@@ -465,7 +465,8 @@ class SelfTest:
         yield from self.eval(W, "document.querySelector(\"button[title^='复制全部文字']\").click()")
         yield from self.sleep(1)
         R["复制全部文字"] = clipboard_text()[:300]
-        yield from self.eval(W, "document.querySelector(\"button[title='复制图片']\").click()")
+        # 右键点第一张图片（发一个 contextmenu 事件），应该直接把图片复制进剪贴板
+        yield from self.eval(W, "document.querySelector('.pic img').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); 1")
         yield from self.sleep(1)
         R["复制图片后剪贴板里的类型"] = [str(t) for t in NSPasteboard.generalPasteboard().types() or []]
         yield from self.eval(W, "document.querySelector(\"button[title='收藏']\").click()")

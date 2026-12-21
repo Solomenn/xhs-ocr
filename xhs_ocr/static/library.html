@@ -89,6 +89,8 @@ figure.inline summary:hover{color:var(--text)}
 figure .pic{position:relative;display:inline-block;max-width:100%}
 figure .pic button{top:8px;right:8px;width:30px;height:30px;background:rgba(0,0,0,.45);color:#fff}
 figure .pic button.done{color:#7dffb3 !important}
+.copied{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.72);color:#fff;
+  font:14px var(--ui);padding:8px 16px;border-radius:8px;pointer-events:none}
 .empty{color:var(--muted);font-family:var(--ui);font-size:14px;text-align:center;padding:80px 20px}
 
 @media (max-width:860px){
@@ -188,7 +190,7 @@ function figure(note, i) {
   const img = document.createElement("img");
   img.src = note.images[i];
   img.alt = `第 ${i + 1} 张图片`;
-  pic.append(img, button(ICON.image, "复制图片", () => copyImage(img)));
+  addCopyableImage(pic, img);
   fig.append(pic);
   const text = note.shownTexts[i];
   if (!text) return fig;
@@ -234,7 +236,7 @@ function show(id) {
   }
   // 显示和复制的图上文字：去掉多余空行，再去掉和前一张图开头重复的几行
   note.shownTexts = dropRepeatedHeads(note.texts.map(ocrText));
-  const body = [note.title, plainText(note.desc), note.tags].filter(Boolean).join("\n\n");
+  const body = [note.title, stripTags(plainText(note.desc))].filter(Boolean).join("\n\n");
   const allText = () => joinAllText(body, note.shownTexts);
   if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
   bar.append(
@@ -260,8 +262,10 @@ function show(id) {
   head.append(h1, meta);
   art.append(head);
 
-  // 小红书：正文上面加"正文"标签，和后面"图 N 上的文字"分开（知乎正文就是主体，图上的文字收起来了，不用加）
-  if (note.source === "xhs") {
+  // 正文去掉话题标签（stripTags）；去完正文还有字时，小红书的正文上面加"正文"两个字，和后面"图 N 上的文字"分开
+  // （知乎正文就是主体，图上的文字收起来了，不用加）
+  const desc = stripTags(note.desc);
+  if (note.source === "xhs" && desc.replace(/\[\[图片\d+\]\]/g, "").trim()) {
     const label = document.createElement("div");
     label.className = "label";
     label.textContent = "正文";
@@ -269,7 +273,7 @@ function show(id) {
   }
   // 正文每一行是一段（知乎正文的段落之间只隔一个换行）；[[图片N]] 这一行换成第 N 张图片，其余每行显示成一段
   const placed = new Set();
-  for (const para of (note.desc || "").split(/\n+/)) {
+  for (const para of desc.split(/\n+/)) {
     const mark = para.trim().match(/^\[\[图片(\d+)\]\]$/);
     if (mark) {
       const i = Number(mark[1]) - 1;
@@ -280,12 +284,6 @@ function show(id) {
     const p = document.createElement("p");
     p.className = "b";
     p.textContent = para.trim();
-    art.append(p);
-  }
-  if (note.tags) {
-    const p = document.createElement("p");
-    p.className = "b";
-    p.textContent = note.tags;
     art.append(p);
   }
   // 没有标记的图片（小红书的图片，或者旧版收藏的知乎图片）放在正文后面

@@ -39,6 +39,8 @@ h1 { font-size: 18px; line-height: 1.4; margin: 0 160px 4px 0; }
 .pic img { width: 100%; display: block; border-radius: 10px; background: var(--line); }
 .pic button { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.45); color: #fff; }
 .pic button.done { color: #7dffb3; }
+.copied { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,.72); color: #fff;
+  font-size: 14px; padding: 8px 16px; border-radius: 8px; pointer-events: none; }
 .spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%; animation: s .8s linear infinite; }
 @keyframes s { to { transform: rotate(360deg); } }
 /* 窄窗口（菜单栏小窗口）：图片在上、文字在下，复制文字的按钮放到文字下面，不压住图片右上角的按钮 */
