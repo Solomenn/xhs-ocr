@@ -39,13 +39,15 @@ async function loadComments(key) {
     const two = (n) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
   };
+  // 知乎给的 IP 属地有时只有地名（"广东"），统一写成 "IP 属地广东"
+  const ipText = (text) => (!text ? "" : text.startsWith("IP") ? text : `IP 属地${text}`);
   const one = (c) => ({
     author: (c.author && c.author.name) || "",
     replyTo: (c.reply_to_author && c.reply_to_author.name) || "",
     text: plain(c.content),
     likes: c.like_count || 0,
     time: c.created_time ? time(c.created_time) : "",
-    ip: ((c.comment_tag || []).find((t) => t.type === "ip_info") || {}).text || "",
+    ip: ipText(((c.comment_tag || []).find((t) => t.type === "ip_info") || {}).text),
   });
   try {
     let url = `${api}${key}/root_comment?order_by=score&limit=20`;
