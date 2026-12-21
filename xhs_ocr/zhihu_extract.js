@@ -16,7 +16,11 @@
     const a = document.querySelector(".Post-Author .AuthorInfo-name, .AuthorInfo-name");
     author = a ? a.innerText : "";
   } else {
-    const item = document.querySelector(".QuestionAnswer-content") || document.querySelector(".AnswerItem");
+    // 回答页下面还会接着显示同一个问题的其他回答，所以按链接里的回答号找：
+    //   链接是 .../answer/2117264764237881568 → 找 name="2117264764237881568" 的那一篇
+    //   页面上还没有这一篇（还在加载） → content 为空，下面返回 loading，过一会儿再读
+    const answerId = (href.match(/\/answer\/(\d+)/) || [])[1];
+    const item = answerId && document.querySelector(`.AnswerItem[name="${answerId}"]`);
     content = item && item.querySelector(".RichText");
     title = (document.querySelector(".QuestionHeader-title") || {}).innerText;
     const a = item && (item.querySelector('.AuthorInfo meta[itemprop="name"]') || item.querySelector(".AuthorInfo-name"));
