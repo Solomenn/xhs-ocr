@@ -54,6 +54,7 @@ from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from curl_cffi.requests import AsyncSession
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
@@ -125,6 +126,17 @@ ZHIHU_BROWSER = None
 
 xhs: XHS | None = None
 
+# 用哪种浏览器的身份打开小红书页面，按顺序试（名字是 curl_cffi 里的）：
+#   safari260_ios → iPhone 上的 Safari
+#   chrome146     → 电脑上的 Chrome
+# 为什么先用 iPhone：从国外的网络（包括开着代理）打开小红书链接，小红书会转到海外版 rednote.com；
+# 有些笔记用电脑浏览器打开，rednote.com 会跳回首页，不给内容；用 iPhone 的 Safari 打开同一个链接能看到
+# 例子：https://xhslink.com/o/Ab6jVYsCN1m 用 chrome146 打开 → 跳到 https://www.rednote.com/?undertake_note_error=unavailable
+#       用 safari260_ios 打开 → 得到这条笔记的正文和 12 张图片
+XHS_BROWSERS = ("safari260_ios", "chrome146")
+XHS_CLIENTS: list[AsyncSession] = []  # XHS_BROWSERS 里每种身份一个，程序启动时在 lifespan 里创建
+XHS_LOCK = asyncio.Lock()  # 一次只读一条小红书笔记：读的时候要换身份，两条同时读会互相换掉
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -137,7 +149,16 @@ async def lifespan(_app: FastAPI):
         language="zh_CN",
     ) as instance:
         xhs = instance
-        yield
+        original_client = xhs.html.client
+        XHS_CLIENTS[:] = [
+            AsyncSession(impersonate=name, timeout=20, verify=False, allow_redirects=True) for name in XHS_BROWSERS
+        ]
+        try:
+            yield
+        finally:
+            xhs.html.client = original_client  # 换回 XHS-Downloader 自己创建的那个，由它自己关掉
+            for client in XHS_CLIENTS:
+                await client.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -272,8 +293,17 @@ AUTO_SAVES: set[asyncio.Task] = set()  # 正在后台进行的自动收藏；存
 
 
 async def read_xhs(link: str) -> dict:
-    results = await xhs.extract(link, download=False, check_record=False)
-    data = next((r for r in results if r.get("作品ID")), None)
+    # 按 XHS_BROWSERS 的顺序用每种身份读一次：
+    #   读到了 → 停下，用这次的结果
+    #   没读到 → 换下一种身份再读；全都没读到 → 告诉用户读不了
+    data = None
+    async with XHS_LOCK:
+        for client in XHS_CLIENTS:
+            xhs.html.client = client
+            results = await xhs.extract(link, download=False, check_record=False)
+            data = next((r for r in results if r.get("作品ID")), None)
+            if data is not None:
+                break
     if data is None:
         raise HTTPException(
             400,
