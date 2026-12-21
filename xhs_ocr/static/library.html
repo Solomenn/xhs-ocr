@@ -69,7 +69,11 @@ figure img{max-width:100%;border-radius:6px;display:block}
 /* 小红书：图片在左、图上的文字在右，一张一行 */
 figure.side{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:start;text-align:left;
   padding-bottom:1.6em;border-bottom:1px solid var(--line)}
-figure.side .ocr{margin:0}
+/* 小红书图上的文字就是正文：和正文一样用宋体、深色字、同样的字号和行距，不加灰底和竖线，每段之间留空 */
+figure.side .ocr{margin:0;background:none;border:0;border-radius:0;padding:0 36px 0 0;
+  font-family:var(--zh);font-size:17px;line-height:1.9;color:var(--text);white-space:normal}
+figure.side .ocr p{margin:0 0 .7em;text-align:justify}
+figure.side .ocr button{top:0;right:0}
 /* 知乎：图片放在原文里的位置，图上的文字默认收起 */
 figure.inline details{text-align:left;margin-top:6px;font-family:var(--ui)}
 figure.inline summary{font-size:13px;color:var(--muted);cursor:pointer;width:max-content;margin:0 auto}
@@ -188,7 +192,16 @@ function figure(note, i) {
   if (!text) return fig;
   const ocr = document.createElement("div");
   ocr.className = "ocr";
-  ocr.textContent = text;
+  if (note.source === "xhs") {
+    // 小红书：每一行（一段）一个段落
+    for (const line of text.split("\n")) {
+      const p = document.createElement("p");
+      p.textContent = line;
+      ocr.append(p);
+    }
+  } else {
+    ocr.textContent = text;
+  }
   ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
   if (note.source === "xhs") {
     fig.append(ocr);
