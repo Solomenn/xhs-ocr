@@ -22,6 +22,8 @@ async function loadComments(key) {
   const result = { list: [], total: 0, error: "" };
   const get = async (url) => {
     const response = await fetch(url.replace(/^http:/, "https:"), { credentials: "include" });
+    // 没登录知乎时评论接口返回 403
+    if (response.status === 403) throw new Error("知乎要登录才能看评论");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   };

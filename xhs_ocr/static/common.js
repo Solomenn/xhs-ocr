@@ -214,8 +214,16 @@ function commentsText(note) {
 // 把评论画成一块，返回这块元素；没有评论时返回 null。
 // 标题写"评论 N 条"（N 是知乎显示的总数，含回复）；读到的比总数少时（超过 200 条、或者读到一半出错）后面注明读到了几条。
 // 标题右边一个按钮复制全部评论（commentsText）。open 为 false 时整块收起，点标题展开。
+// 一条评论都没读到、但有出错原因时（例如没登录知乎），整块只写一行原因。
 function commentsBlock(note, open) {
-  if (!note.comments || !note.comments.length) return null;
+  if (note.source !== "zhihu") return null;
+  if (!note.comments || !note.comments.length) {
+    if (!note.comments_error) return null;
+    const line = document.createElement("div");
+    line.className = "comments none";
+    line.textContent = `评论没读到：${note.comments_error}。` + (note.comments_error.includes("登录") ? "右键点菜单栏图标，选「知乎」登录后重新读取。" : "");
+    return line;
+  }
   const read = note.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
   const total = note.comments_total || read;
   const block = document.createElement("details");
