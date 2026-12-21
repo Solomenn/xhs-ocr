@@ -75,17 +75,25 @@ function ocrText(text) {
 
 // 每张图开头和前一张图开头一样的几行（例如每张图上都印着的标题"女生去土味的 / 6个习惯"）只在第一张图显示。
 // texts：每张图识别出的文字（已经过 ocrText）；返回去掉重复开头之后的文字，张数不变。
-// 例子：第 1 张 "女生去土味的\n6个习惯\n1.头发\n……"，第 2 张 "女生去土味的\n6个习惯\n2.穿搭\n……"
-//      → 第 2 张显示成 "2.穿搭\n……"；比较时用的是前一张原来的文字，所以第 3 张也照样去掉
-// 一张图的文字全部和前一张开头一样时，至少留最后一行，不会整张变空
+// 比较时不看空格和换行：同一个标题，DeepSeek 有时排成一行"女生去土味的6个习惯"，有时排成两行，都算一样。
+// 例子：第 1 张 "女生去土味的6个习惯\n1.头发\n……"，第 2 张 "女生去土味的\n6个习惯\n2.穿搭\n……"
+//      → 第 2 张的前两行拼起来"女生去土味的6个习惯"是第 1 张的开头 → 第 2 张显示成 "2.穿搭\n……"
+// 比较时用的是前一张原来的文字，所以第 3 张也照样去掉；一张图至少留最后一行，不会整张变空
 function dropRepeatedHeads(texts) {
+  const squash = (t) => (t || "").replace(/\s/g, "");
   return texts.map((text, i) => {
     if (i === 0 || !text) return text;
-    const prev = (texts[i - 1] || "").split("\n");
-    const cur = text.split("\n");
-    let same = 0;
-    while (same < cur.length - 1 && same < prev.length && cur[same].trim() === prev[same].trim()) same++;
-    return cur.slice(same).join("\n");
+    const prev = squash(texts[i - 1]);
+    const lines = text.split("\n");
+    let cut = 0;      // 去掉前 cut 行
+    let head = "";    // 前 k 行去掉空白后拼起来
+    for (let k = 0; k < lines.length - 1; k++) {
+      head += squash(lines[k]);
+      if (!prev.startsWith(head)) break;
+      if (head) cut = k + 1;
+    }
+    // 只去掉"整行都和前一张开头一样"的部分，并且至少要有 4 个字一样，避免只因为开头一两个字相同就删掉
+    return head && cut && squash(lines.slice(0, cut).join("")).length >= 4 ? lines.slice(cut).join("\n") : text;
   });
 }
 
