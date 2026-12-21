@@ -139,10 +139,13 @@ def copy_rich(blocks: list[dict]):
     for n, block in enumerate(blocks):
         if "image" in block:
             picture = Image.open(BytesIO(image_bytes(str(block["image"])))).convert("RGB")
-            buffer = BytesIO()
-            picture.save(buffer, "JPEG", quality=90)
-            jpeg = buffer.getvalue()
             width = min(480, picture.width)
+            # 文本编辑等 app 不看 setBounds_，按图片里记的 DPI 决定显示多大：
+            # 记成 72 × 原宽 / 480，原图 1080 像素宽时显示成 480 点宽，像素不变
+            dpi = 72 * picture.width / width
+            buffer = BytesIO()
+            picture.save(buffer, "JPEG", quality=90, dpi=(dpi, dpi))
+            jpeg = buffer.getvalue()
             height = round(picture.height * width / picture.width)
             wrapper = NSFileWrapper.alloc().initRegularFileWithContents_(NSData.dataWithBytes_length_(jpeg, len(jpeg)))
             wrapper.setPreferredFilename_(f"图片{n + 1}.jpg")
