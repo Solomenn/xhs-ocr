@@ -87,6 +87,7 @@ body.selecting #selbar{display:flex}
 body:has(#bar .back) #menu{margin-right:0}
 button.done{color:#1a9f5a !important}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg.filled{fill:#f5a623;stroke:#f5a623}  /* 已收藏的星星：点亮成黄色，和小窗口里一样 */
 
 article{max-width:720px;margin:0 auto;padding:10px 28px 80px}
 header.head{margin:18px 0 34px;padding-bottom:22px;border-bottom:1px solid var(--line)}
@@ -133,9 +134,26 @@ figure .pic button.done{color:#7dffb3 !important}
 .comments .who{font-size:12.5px;color:var(--muted);margin-bottom:3px}
 .comments .txt{font-family:var(--zh);font-size:16px;line-height:1.8;white-space:pre-wrap;word-break:break-word}
 .empty{color:var(--muted);font-family:var(--ui);font-size:14px;text-align:center;padding:80px 20px}
+#toc li a:focus{outline:none}
+/* 取消收藏以后底部的"已取消收藏 · 撤销" */
+#undo{position:fixed;left:calc(50% + 150px);bottom:24px;transform:translateX(-50%);z-index:30;display:none;align-items:center;gap:14px;
+  background:#1f2328;color:#fff;font:13.5px var(--ui);padding:9px 10px 9px 16px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+#undo.show{display:flex;animation:fade .2s both}
+#undo button{border:0;background:rgba(255,255,255,.14);color:#fff;font:13px var(--ui);padding:4px 12px;border-radius:7px;cursor:pointer}
+#undo button:hover{background:rgba(255,255,255,.26)}
+/* 右键点左边列表里的帖子弹出的菜单 */
+#ctx{position:fixed;z-index:40;min-width:200px;max-width:300px;background:rgba(250,250,251,.97);border:1px solid #d9dce0;border-radius:9px;
+  box-shadow:0 8px 28px rgba(0,0,0,.16);padding:5px;font:13.5px var(--ui);display:none}
+#ctx.show{display:block}
+#ctx div.item{padding:5px 10px;border-radius:5px;cursor:default;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ctx div.item:hover{background:var(--accent);color:#fff}
+#ctx div.head{padding:5px 10px 2px;font-size:12px;color:var(--muted)}
+#ctx div.item.sub{padding-left:22px}
+#ctx hr{border:0;border-top:1px solid #e3e5e8;margin:5px 4px}
 
 @media (max-width:860px){
   #side{position:fixed;left:0;top:0;z-index:20;transform:translateX(-100%);transition:transform .25s}
+  #undo{left:50%}
   body.menu #side{box-shadow:0 0 30px rgba(0,0,0,.15)}
   body.menu #side{transform:none}
   #menu{display:block}
@@ -158,6 +176,8 @@ figure .pic button.done{color:#7dffb3 !important}
 <div id="main">
   <div id="bar"><button id="menu" aria-label="目录">☰</button></div>
   <article id="art"></article>
+  <div id="undo"><span id="undoText"></span><button id="undoBtn" type="button">撤销</button></div>
+  <div id="ctx"></div>
 </div>
 <script src="/common.js"></script>
 <script>
@@ -174,6 +194,9 @@ let folder = null;    // 左边正在看的文件夹：null = 全部收藏，"" 
 let selected = new Set();  // 多选时选中的帖子 ID
 const foldersEl = document.getElementById("folders");
 const moveTo = document.getElementById("moveTo");
+let shownIds = [];    // 左边列表里现在显示的帖子 ID，从上到下（drawToc 写）
+let lastClicked = null;  // 多选时上一次点的帖子 ID：按住 Shift 点另一条时，选上这两条之间的所有帖子
+let pending = null;   // 刚取消收藏、还在等撤销的帖子：{ removed: [{ note, index }], timer }
 
 // 在浏览器里（例如 iPhone）打开时，顶栏左边加一个回到提取页面的按钮；Mac 上主界面是单独的窗口，不需要
 if (!native) {
@@ -355,6 +378,8 @@ function drawToc() {
   document.getElementById("where").textContent = folder === null ? "全部收藏" : folder || "未分类";
   drawSelbar();
   const shown = notes.filter((n) => (source === "all" || n.source === source) && inFolder(n) && matches(n, query));
+  shownIds = shown.map((n) => n.id);
+  const hadFocus = toc.contains(document.activeElement);  // 重画前焦点在列表里 → 重画后放回正在看的那一条，方向键能接着用
   toc.innerHTML = "";
   if (query) toc.insertAdjacentHTML("beforeend", `<div class="cnt">找到 ${shown.length} 条</div>`);
   else if (!shown.length && notes.length) toc.insertAdjacentHTML("beforeend", `<div class="cnt">这里还没有帖子。把左边列表里的帖子拖到文件夹上，或者多选以后移过来。</div>`);
@@ -366,11 +391,22 @@ function drawToc() {
     const meta = document.createElement("span");
     meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at, folder === null && note.folder].filter(Boolean).join(" · ");
     a.append(meta);
+    a.tabIndex = 0;  // 能获得焦点：点过列表以后，上下方向键换帖子、Delete 取消收藏
     a.onclick = (e) => {
-      // 按住 ⌘ 或 Shift 点 → 进入多选并选上这一条
-      if ((e.metaKey || e.shiftKey) && !document.body.classList.contains("selecting")) startSelecting();
+      // 没在多选时按住 ⌘ 或 Shift 点 → 进入多选，右边正在看的那一条也算选上（和访达一样，从当前选中的那条开始）
+      if ((e.metaKey || e.shiftKey) && !document.body.classList.contains("selecting")) {
+        startSelecting();
+        if (current && shownIds.includes(current)) { selected.add(current); lastClicked = current; }
+      }
       if (document.body.classList.contains("selecting")) {
-        selected.has(note.id) ? selected.delete(note.id) : selected.add(note.id);
+        // 按住 Shift 点 → 选上上一次点的那条到这一条之间的所有帖子；不按 Shift → 选上或取消这一条
+        if (e.shiftKey && lastClicked && shownIds.includes(lastClicked)) {
+          const [from, to] = [shownIds.indexOf(lastClicked), shownIds.indexOf(note.id)].sort((x, y) => x - y);
+          shownIds.slice(from, to + 1).forEach((id) => selected.add(id));
+        } else {
+          selected.has(note.id) ? selected.delete(note.id) : selected.add(note.id);
+        }
+        lastClicked = note.id;
         drawFolders();
         drawToc();
         return;
@@ -378,11 +414,122 @@ function drawToc() {
       show(note.id);
       document.body.classList.remove("menu");
     };
+    a.oncontextmenu = (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, note); };
     li.append(a);
     makeDraggable(li, note.id);
     toc.append(li);
   }
+  const cur = toc.querySelector("a.cur");
+  if (hadFocus && cur) { cur.focus({ preventScroll: true }); cur.scrollIntoView({ block: "nearest" }); }
 }
+
+// 取消收藏 ids 这几条（右上角的星星、右键菜单、Delete 键都走这里）：
+//   先只从列表里拿掉，底部显示"已取消收藏 · 撤销"；6 秒内点撤销或按 ⌘Z → 放回原来的位置，什么都没删
+//   6 秒到了，或者又取消收藏了别的帖子 → 这时才真的删掉（xhs_ocr/server.py 的 unsave 删掉这条收藏的文件夹）
+//   正在看的那条被取消 → 右边换成列表里它下面的一条（下面没有了就换上面的一条）
+function unsave(ids) {
+  commitUnsave();
+  const removed = ids.map((id) => ({ note: notes.find((n) => n.id === id), index: notes.findIndex((n) => n.id === id) }))
+    .filter((r) => r.note).sort((x, y) => x.index - y.index);
+  if (!removed.length) return;
+  let next = current;
+  if (ids.includes(current)) {
+    const i = shownIds.indexOf(current);
+    next = shownIds.slice(i + 1).find((id) => !ids.includes(id)) || shownIds.slice(0, Math.max(i, 0)).reverse().find((id) => !ids.includes(id)) || null;
+  }
+  notes = notes.filter((n) => !ids.includes(n.id));
+  ids.forEach((id) => selected.delete(id));
+  pending = { removed, timer: setTimeout(commitUnsave, 6000) };
+  document.getElementById("undoText").textContent = removed.length > 1 ? `已取消收藏 ${removed.length} 条` : "已取消收藏";
+  document.getElementById("undo").className = "show";
+  drawTabs();
+  drawFolders();
+  if (next !== current) show(next); else drawToc();
+}
+async function commitUnsave() {
+  if (!pending) return;
+  const { removed, timer } = pending;
+  pending = null;
+  clearTimeout(timer);
+  document.getElementById("undo").className = "";
+  for (const r of removed) await fetch(`/api/library/${r.note.id}`, { method: "DELETE" });
+}
+function undoUnsave() {
+  if (!pending) return;
+  const { removed, timer } = pending;
+  pending = null;
+  clearTimeout(timer);
+  document.getElementById("undo").className = "";
+  for (const r of removed) notes.splice(Math.min(r.index, notes.length), 0, r.note);
+  drawTabs();
+  drawFolders();
+  show(removed[0].note.id);
+}
+document.getElementById("undoBtn").onclick = undoUnsave;
+
+// 右键菜单：右键点左边列表里的一条帖子弹出。点的这条在多选里被选上了 → 菜单里的操作对所有选中的帖子做；否则只对这一条做。
+//   在浏览器里打开原帖（只对点的这一条）
+//   移到文件夹：未分类和自己建的文件夹，一个一行（这几条已经都在的那个文件夹不列）
+//   取消收藏（可以撤销，见 unsave）
+// 点菜单外面、按 Esc、滚动页面 → 菜单关掉
+const ctx = document.getElementById("ctx");
+function openMenu(x, y, note) {
+  const ids = selected.has(note.id) ? [...selected] : [note.id];
+  ctx.innerHTML = "";
+  const item = (text, onClick, cls = "item") => {
+    const div = document.createElement("div");
+    div.className = cls;
+    div.textContent = text;
+    if (onClick) div.onclick = () => { closeMenu(); onClick(); };
+    ctx.append(div);
+  };
+  item("在浏览器里打开原帖", () => (native ? tell({ action: "open-url", url: note.link }) : window.open(note.link, "_blank")));
+  ctx.append(document.createElement("hr"));
+  item(ids.length > 1 ? `把选中的 ${ids.length} 条移到` : "移到", null, "head");
+  const here = new Set(ids.map((id) => notes.find((n) => n.id === id).folder || ""));
+  for (const [key, name] of [["", "未分类"], ...folderNames.map((f) => [f, f])]) {
+    if (here.size === 1 && here.has(key)) continue;
+    item(name, () => moveNotes(ids, key), "item sub");
+  }
+  ctx.append(document.createElement("hr"));
+  item(ids.length > 1 ? `取消收藏选中的 ${ids.length} 条` : "取消收藏", () => { unsave(ids); if (ids.length > 1) endSelecting(); });
+  ctx.className = "show";
+  // 菜单放在鼠标右下方；靠近窗口右边或下边时往左、往上挪，整个菜单都在窗口里
+  ctx.style.left = Math.min(x, innerWidth - ctx.offsetWidth - 8) + "px";
+  ctx.style.top = Math.min(y, innerHeight - ctx.offsetHeight - 8) + "px";
+}
+function closeMenu() { ctx.className = ""; }
+document.addEventListener("mousedown", (e) => { if (!ctx.contains(e.target)) closeMenu(); });
+document.addEventListener("scroll", closeMenu, true);
+window.addEventListener("blur", closeMenu);
+
+// 键盘：
+//   ⌘F → 光标跳到搜索框
+//   ⌘Z → 撤销刚才的取消收藏（光标在输入框里时不管，留给输入框自己撤销打字）
+//   Esc → 关掉右键菜单；没有菜单、正在多选 → 退出多选
+//   焦点在左边列表里（点过列表里的帖子）时：上 / 下方向键 → 打开上一条 / 下一条；Delete → 取消收藏（多选时取消选中的几条）
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest && e.target.closest("input, textarea, select");
+  if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); q.focus(); q.select(); return; }
+  if (e.metaKey && e.key.toLowerCase() === "z" && !typing && pending) { e.preventDefault(); undoUnsave(); return; }
+  if (e.key === "Escape") {
+    if (ctx.className) return closeMenu();
+    if (document.body.classList.contains("selecting") && !typing) return endSelecting();
+    return;
+  }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || !toc.contains(document.activeElement)) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!shownIds.length) return;
+    const i = shownIds.indexOf(current);
+    const j = i < 0 ? 0 : Math.min(shownIds.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)));
+    if (shownIds[j] !== current) show(shownIds[j]);
+  } else if (e.key === "Backspace" || e.key === "Delete") {
+    e.preventDefault();
+    if (document.body.classList.contains("selecting") && selected.size) { unsave([...selected]); endSelecting(); }
+    else if (current) unsave([current]);
+  }
+});
 
 // 拖动左边列表里的帖子手动排序：拖到另一条上面松手 → 放到那一条的前面（拖到它的下半部分 → 放到它后面）。
 // 在"小红书"或"知乎"分类、或者搜索结果里拖也可以：只移动被拖的那一条，其余帖子在全部收藏里的先后不变。
@@ -497,13 +644,7 @@ function show(id) {
   const allText = () => joinAllText(body, note.shownTexts);
   if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
   bar.append(
-    iconButton(ICON.trash, "取消收藏", async () => {
-      await fetch(`/api/library/${note.id}`, { method: "DELETE" });
-      notes = notes.filter((n) => n.id !== note.id);
-      drawTabs();
-      drawFolders();
-      show(notes[0] && notes[0].id);
-    }, false),
+    iconButton(ICON.starFilled, "取消收藏", () => unsave([note.id]), false),
     iconButton(ICON.rich, "复制全部图文（正文、图片和图上的文字，按原来的顺序）", () => copyRich(richBlocks(note, note.texts))),
     iconButton(ICON.all, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
     iconButton(ICON.copy, "复制正文", () => copyText(body)),
@@ -584,6 +725,8 @@ async function loadFolders() {
 // 读出最新的收藏。右边正在看的帖子还在 → 右边不动，只更新左边的列表；不在了（取消收藏了）→ 右边换成第一条
 async function load() {
   notes = await (await fetch("/api/library")).json();
+  // 刚取消收藏、还在等撤销的帖子，服务器上还没删，读回来时不显示
+  if (pending) notes = notes.filter((n) => !pending.removed.some((r) => r.note.id === n.id));
   await loadFolders();
   drawTabs();
   if (!current || !notes.some((n) => n.id === current)) show(notes[0] && notes[0].id);

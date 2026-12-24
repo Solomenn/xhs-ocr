@@ -133,9 +133,14 @@ async function extract() {
 }
 
 form.onsubmit = (e) => { e.preventDefault(); extract(); };
-// 往空输入框里粘贴时直接开始提取，不用再按回车
-input.addEventListener("paste", () => {
-  if (input.value.trim() === "") setTimeout(extract, 0);
+// 粘贴进来的是小红书或知乎链接 → 换掉输入框里原来的字，直接开始提取，不用再按回车（框里原来有没有字都一样）
+// 粘贴进来的不是链接 → 照常粘贴，不提取
+input.addEventListener("paste", (e) => {
+  const text = (e.clipboardData && e.clipboardData.getData("text")) || "";
+  if (!/xhslink\.com|xiaohongshu\.com|rednote\.com|zhihu\.com/.test(text)) return;
+  e.preventDefault();
+  input.value = text.trim();
+  extract();
 });
 // 小窗口打开时，如果剪贴板里是一条新的小红书或知乎链接，xhs_ocr/menubar.py 调用这个函数
 window.fromClipboard = (text) => { input.value = text; extract(); };

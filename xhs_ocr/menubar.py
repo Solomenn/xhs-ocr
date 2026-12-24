@@ -422,7 +422,7 @@ class App:
           打开主界面
           打开收藏文件夹             （在访达里打开 server.LIBRARY）
           ──
-          知乎：已登录 / 未登录       （点了打开登录窗口）
+          知乎：已登录，点这里重新登录 / 未登录，点这里登录（点了都打开登录窗口）
           DeepSeek API key：已设置 / 未设置（点了弹出输入框）
           ──
           读取后自动收藏到「未分类」  （前面打勾 = 开着；点一下开、再点一下关，存在 server.SETTINGS_FILE 里）
@@ -433,7 +433,7 @@ class App:
         groups = [
             [("打开主界面", "openLibrary:"), ("打开收藏文件夹", "openFolder:")],
             [
-                ("知乎：已登录" if self.zhihu_logged_in else "知乎：未登录，点这里登录", "zhihuLogin:"),
+                ("知乎：已登录，点这里重新登录" if self.zhihu_logged_in else "知乎：未登录，点这里登录", "zhihuLogin:"),
                 ("DeepSeek API key：已设置" if deepseek_key() else "DeepSeek API key：未设置，点这里设置", "deepseekKey:"),
             ],
         ]
@@ -462,25 +462,28 @@ class App:
 
     def ask_deepseek_key(self):
         """弹出输入框，让你粘贴 DeepSeek API key，存进钥匙串（服务名 xhs-ocr-deepseek，和 README 里终端命令存的是同一个）：
-          粘贴了 key，点"保存" → 存进钥匙串（已经有的话覆盖）
-          输入框留空，点"保存" → 删掉钥匙串里的 key（以后改用 macOS 自带的文字识别）
-          点"取消" → 什么都不改
+          粘贴了 key，点"保存"（或按回车） → 存进钥匙串（已经有的话覆盖）
+          输入框留空，点"保存"（或按回车） → 什么都不改，已经存的 key 还在
+          点"取消"（或按 Esc） → 什么都不改
+          点"删除已存的 key"（已经存了 key 时才有这个按钮） → 删掉钥匙串里的 key（以后改用 macOS 自带的文字识别）
         """
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
         alert = NSAlert.alloc().init()
         alert.setMessageText_("DeepSeek API key")
-        alert.setInformativeText_("粘贴你的 key。key 存进 macOS 的钥匙串，不会写进任何文件。\n输入框留空再点「保存」，会删掉已经存的 key。")
+        saved = bool(deepseek_key())
+        alert.setInformativeText_("粘贴你的 key。key 存进 macOS 的钥匙串，不会写进任何文件。" + ("\n已经存了一个 key；输入框留空点「保存」不会改它。" if saved else ""))
         alert.addButtonWithTitle_("保存")
         alert.addButtonWithTitle_("取消")
+        if saved:
+            alert.addButtonWithTitle_("删除已存的 key")
         field = NSSecureTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 320, 24))
         alert.setAccessoryView_(field)
         alert.window().setInitialFirstResponder_(field)
-        if alert.runModal() != NSAlertFirstButtonReturn:
-            return
+        answer = alert.runModal()
         key = str(field.stringValue()).strip()
-        if key:
+        if answer == NSAlertFirstButtonReturn and key:
             subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", "deepseek", "-w", key])
-        else:
+        elif answer == NSAlertFirstButtonReturn + 2:  # 第三个按钮"删除已存的 key"
             subprocess.run(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE], capture_output=True)
 
     # ---------- 登录知乎 ----------
