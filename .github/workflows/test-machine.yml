@@ -5,6 +5,7 @@ name: 测试机（常开的 Mac）
 # 机器最多开 6 小时（GitHub 的上限），到 5 小时 45 分时自己正常退出。
 #
 # 启动方式：改动这个文件推到 main 时自动启动；也可以在 Actions 页面手动点 Run workflow。
+# GitHub 没有空的 macos-26 机器时，排队大约 35 分钟后会失败（提示 not acquired by Runner），重新启动一次就行。
 on:
   push:
     branches: [main]
