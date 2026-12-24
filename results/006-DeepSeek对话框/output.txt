@@ -1,0 +1,12 @@
+could not create image from window
+could not create image from window
+could not create image from window
+could not create image from window
+空着点保存 按钮： ['保存', '取消', '删除已存的 key']
+  去改钥匙串的命令： 没有
+填了key点保存 按钮： ['保存', '取消', '删除已存的 key']
+  去改钥匙串的命令： ['add-generic-password']
+点删除已存的key 按钮： ['保存', '取消', '删除已存的 key']
+  去改钥匙串的命令： ['delete-generic-password']
+点取消 按钮： ['保存', '取消', '删除已存的 key']
+  去改钥匙串的命令： 没有
