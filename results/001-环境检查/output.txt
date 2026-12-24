@@ -1,0 +1,6 @@
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+Python 3.13.17
+xhs_ocr 能导入
+eac1eae 测试机：变量名后面紧跟中文括号时 bash 读错变量名，改成 ${name}
