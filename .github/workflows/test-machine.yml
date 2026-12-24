@@ -110,7 +110,7 @@ jobs:
                 perl -e 'alarm shift; exec @ARGV' 1800 bash "$job" > "$OUT/output.txt" 2>&1
                 echo $? > "$OUT/exit_code"
                 echo "结束：$(date '+%F %T %Z')" >> "$OUT/time.txt"
-                push_results "跑完 $name（退出码 $(cat "$OUT/exit_code")）"
+                push_results "跑完 ${name}（退出码 $(cat "$OUT/exit_code")）"
               done
             fi
 
