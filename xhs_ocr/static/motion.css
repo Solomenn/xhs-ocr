@@ -1,0 +1,55 @@
+/* 动画：菜单栏小窗口（index.html）和主界面（library.html）都引用这个文件。
+   系统设置里打开了"减弱动态效果"时，除了转圈的加载图标，其余动画和过渡都关掉（见文件最后）。 */
+:root {
+  --ease-out: cubic-bezier(.22, 1, .36, 1);       /* 先快后慢地停下：卡片出现、图片淡入 */
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1); /* 稍微冲过头再回来：按钮按下松开、对勾弹出 */
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes toast {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.92); }
+  15%, 75% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(.98); }
+}
+
+/* 卡片放进页面时，从下往上浮起来；前几张一张接一张，相隔 50 毫秒 */
+#result > .card, article > * { animation: rise .45s var(--ease-out) both; }
+#result > .card:nth-child(2), article > :nth-child(2) { animation-delay: .05s; }
+#result > .card:nth-child(3), article > :nth-child(3) { animation-delay: .1s; }
+#result > .card:nth-child(4), article > :nth-child(4) { animation-delay: .15s; }
+#result > .card:nth-child(5), article > :nth-child(5) { animation-delay: .2s; }
+#result > .card:nth-child(n+6), article > :nth-child(n+6) { animation-delay: .25s; }
+
+/* 图片下载完才显示：common.js 在图片下载完（或下载失败）时给它加上 loaded，图片从透明慢慢变清楚 */
+.pic img, figure img { opacity: 0; transition: opacity .5s var(--ease-out); }
+.pic img.loaded, figure img.loaded { opacity: 1; }
+
+/* 图上的文字识别完、把转圈换成文字时，文字淡入（common.js 的 renderNote 加上 appear） */
+.appear { animation: fade .35s var(--ease-out) both; }
+
+/* 状态那一行换字时淡入（index.html 的 setStatus 加上 swap） */
+.status.swap { animation: fade .3s var(--ease-out) both; }
+
+/* 按钮：颜色和背景慢慢变；按下时缩小一点，松开时弹回来 */
+button { transition: background-color .18s, color .18s, transform .35s var(--ease-spring), filter .18s; }
+button:active { transform: scale(.9); transition-duration: .08s; }
+/* 点完按钮变成对勾、收藏点亮星星时，图标弹一下 */
+button.done svg, svg.filled { animation: pop .4s var(--ease-spring) both; }
+
+/* 右键复制图片后图片上的"已复制"：淡入、停一会儿、淡出（common.js 在 1 秒后去掉它） */
+.copied { animation: toast 1s var(--ease-out) both; }
+
+/* 输入框获得焦点时，边框颜色慢慢变 */
+input { transition: border-color .2s, box-shadow .2s; }
+
+/* 展开知乎评论、展开图上的文字时，里面的内容淡入 */
+details[open] > :not(summary) { animation: fade .3s var(--ease-out) both; }
+
+/* 主界面左边：标签、文件夹、收藏列表的背景慢慢变 */
+.tabs button, #folders li, #toc li a { transition: background-color .18s, color .18s, box-shadow .2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spin), *::before, *::after { animation: none !important; transition: none !important; }
+}

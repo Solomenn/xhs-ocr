@@ -22,6 +22,12 @@ const ICON = {
 // 在浏览器里打开时没有它，复制用浏览器自己的剪贴板接口，其余的按钮不显示。
 const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app;
 
+// 图片下载完或下载失败时给它加上 loaded，xhs_ocr/static/motion.css 让加上 loaded 的图片从透明淡入
+// （在 document 上听，不管图片是哪里放进页面的都能听到；load 和 error 事件不冒泡，所以第三个参数写 true）
+for (const type of ["load", "error"]) {
+  document.addEventListener(type, (e) => { if (e.target.tagName === "IMG") e.target.classList.add("loaded"); }, true);
+}
+
 function tell(message) {
   if (native) native.postMessage(message);
 }
@@ -337,6 +343,7 @@ function renderNote(root, note, tools = []) {
     const show = (raw) => {
       const t = ocrText(raw);
       texts[i + 1] = t;
+      if (!note.texts) text.classList.add("appear");  // 刚识别完的文字换掉转圈时淡入；收藏里的文字本来就有，不用
       if (t) {
         text.textContent = t;
         rowTools.append(button(ICON.copy, "复制这张图上的文字", () => copyText(t)));
@@ -350,6 +357,7 @@ function renderNote(root, note, tools = []) {
       text.innerHTML = '<div class="spin"></div>';
     }
     const fail = (error) => {
+      text.classList.add("appear");
       text.innerHTML = '<span class="muted"></span>';
       text.firstChild.textContent = error;
     };

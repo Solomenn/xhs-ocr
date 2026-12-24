@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="图文提取">
 <link rel="stylesheet" href="/common.css">
+<link rel="stylesheet" href="/motion.css">
 <style>
   main { max-width: 1080px; margin: 0 auto; padding: 4px 12px 40px; }
   form { display: flex; gap: 8px; align-items: center; position: sticky; top: 0; padding: 10px 0; background: var(--bg); z-index: 2; }
@@ -48,6 +49,8 @@ let run = 0;  // 每读一个新帖子加一；旧帖子的结果晚到时，用
 window.setStatus = (msg, error = false) => {
   statusEl.textContent = msg;
   statusEl.className = "status" + (error ? " error" : "");
+  void statusEl.offsetWidth;  // 先让浏览器算一次样式，下一行再加 swap，淡入动画才会重新播
+  statusEl.classList.add("swap");
 };
 
 function starButton(note) {

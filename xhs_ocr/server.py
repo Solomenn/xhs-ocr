@@ -209,7 +209,7 @@ app = FastAPI(lifespan=lifespan)
 # 登录 cookie 保存一年，iPhone 上输一次密码，之后一年内不用再输。
 PASSWORD = os.environ.get("XHS_OCR_PASSWORD", "")
 LOGIN_COOKIE = "xhs_ocr_login"
-OPEN_PATHS = {"/login", "/icon.png", "/manifest.json", "/common.css"}  # 不登录也能打开的地址
+OPEN_PATHS = {"/login", "/icon.png", "/manifest.json", "/common.css", "/motion.css"}  # 不登录也能打开的地址
 
 
 def login_token() -> str:
@@ -278,6 +278,11 @@ async def common_js():
 @app.get("/common.css")
 async def common_css():
     return FileResponse(STATIC / "common.css", media_type="text/css", headers=NO_CACHE)
+
+
+@app.get("/motion.css")
+async def motion_css():
+    return FileResponse(STATIC / "motion.css", media_type="text/css", headers=NO_CACHE)
 
 
 # iPhone "添加到主屏幕" 用的图标和说明
