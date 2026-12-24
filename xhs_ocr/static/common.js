@@ -24,8 +24,21 @@ const native = window.webkit && window.webkit.messageHandlers && window.webkit.m
 
 // 图片下载完或下载失败时给它加上 loaded，xhs_ocr/static/motion.css 让加上 loaded 的图片从透明淡入
 // （在 document 上听，不管图片是哪里放进页面的都能听到；load 和 error 事件不冒泡，所以第三个参数写 true）
+// 小窗口里（#result 里面）的图片：加 loaded 之前是 3:4 占位的高度，加了以后变成真实高度；
+// 先量出两个高度，再用 0.35 秒从占位的高度变到真实的高度（系统打开了"减弱动态效果"时直接变）
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 for (const type of ["load", "error"]) {
-  document.addEventListener(type, (e) => { if (e.target.tagName === "IMG") e.target.classList.add("loaded"); }, true);
+  document.addEventListener(type, (e) => {
+    const img = e.target;
+    if (img.tagName !== "IMG" || img.classList.contains("loaded")) return;
+    const before = img.offsetHeight;
+    img.classList.add("loaded");
+    const after = img.offsetHeight;
+    if (img.closest("#result") && before && after && before !== after && !reduceMotion.matches) {
+      img.animate([{ height: before + "px", objectFit: "cover" }, { height: after + "px", objectFit: "cover" }],
+        { duration: 350, easing: "cubic-bezier(.22, 1, .36, 1)" });
+    }
+  }, true);
 }
 
 function tell(message) {
@@ -125,7 +138,14 @@ function dropRepeatedHeads(texts) {
 function addCopyableImage(pic, img) {
   pic.append(img);
   if (!native) {
-    pic.append(button(ICON.image, "复制图片", () => copyImage(img)));
+    // 图片下载完以后才显示复制按钮：没下载完时图片的宽和高都是 0，复制会报"图片转换失败"
+    const b = button(ICON.image, "复制图片", () => copyImage(img));
+    const showButton = () => { b.style.display = ""; };
+    if (!(img.complete && img.naturalWidth)) {
+      b.style.display = "none";
+      img.addEventListener("load", showButton, { once: true });
+    }
+    pic.append(b);
     return;
   }
   img.title = "右键复制图片";

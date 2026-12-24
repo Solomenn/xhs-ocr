@@ -14,17 +14,27 @@
   100% { opacity: 0; transform: translate(-50%, -50%) scale(.98); }
 }
 
-/* 卡片放进页面时，从下往上浮起来；前几张一张接一张，相隔 50 毫秒 */
-#result > .card, article > * { animation: rise .45s var(--ease-out) both; }
-#result > .card:nth-child(2), article > :nth-child(2) { animation-delay: .05s; }
-#result > .card:nth-child(3), article > :nth-child(3) { animation-delay: .1s; }
-#result > .card:nth-child(4), article > :nth-child(4) { animation-delay: .15s; }
-#result > .card:nth-child(5), article > :nth-child(5) { animation-delay: .2s; }
-#result > .card:nth-child(n+6), article > :nth-child(n+6) { animation-delay: .25s; }
+/* 小窗口：卡片放进页面时，从下往上浮起来；前几张一张接一张，相隔 50 毫秒 */
+#result > .card { animation: rise .45s var(--ease-out) both; }
+#result > .card:nth-child(2) { animation-delay: .05s; }
+#result > .card:nth-child(3) { animation-delay: .1s; }
+#result > .card:nth-child(4) { animation-delay: .15s; }
+#result > .card:nth-child(5) { animation-delay: .2s; }
+#result > .card:nth-child(n+6) { animation-delay: .25s; }
+
+/* 主界面：点一个收藏，右边整篇一起在 0.2 秒内淡入，不一段接一段出来，连着翻收藏时不慢半拍 */
+article > * { animation: fade .2s var(--ease-out) both; }
 
 /* 图片下载完才显示：common.js 在图片下载完（或下载失败）时给它加上 loaded，图片从透明慢慢变清楚 */
 .pic img, figure img { opacity: 0; transition: opacity .5s var(--ease-out); }
 .pic img.loaded, figure img.loaded { opacity: 1; }
+figure img { transition-duration: .2s; }  /* 主界面的图片在本机，几乎马上就下载完，淡入快一点 */
+
+/* 小窗口里图片还没下载完时，先按 3:4 的竖图占住位置（小红书的图大多是 3:4），
+   图片到了以后 common.js 再把高度从 3:4 平滑地变成图片真实的高度，下面的卡片不会一下子被推开 */
+#result .pic img:not(.loaded) { aspect-ratio: 3 / 4; }
+/* 图片透明时，占住的位置显示成浅灰色的圆角块，让人看得出这里有一张图片正在下载 */
+#result .pic { background: var(--line); border-radius: 10px; }
 
 /* 图上的文字识别完、把转圈换成文字时，文字淡入（common.js 的 renderNote 加上 appear） */
 .appear { animation: fade .35s var(--ease-out) both; }
