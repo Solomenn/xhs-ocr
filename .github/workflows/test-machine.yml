@@ -43,7 +43,8 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
         run: |
-          set -u
+          # GitHub 默认用 bash -e 跑这一步：任何一条命令出错整步就停。测试脚本出错是正常结果，要记下退出码接着等下一个，所以关掉 -e
+          set +e -u
           REPO="$GITHUB_WORKSPACE"
           JOBS="$RUNNER_TEMP/jobs"        # test-jobs 分支拉到这里
           RES="$RUNNER_TEMP/results"      # test-results 分支拉到这里
