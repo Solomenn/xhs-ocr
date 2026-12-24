@@ -1,0 +1,121 @@
+name: 测试机（常开的 Mac）
+
+# 只排一次队：拿到 macos-26 机器后不结束，每隔 10 秒看一下 test-jobs 分支的 jobs/ 文件夹，
+# 有没跑过的 .sh 脚本就马上跑，把输出和脚本写进 $OUT 的文件推到 test-results 分支的 results/<脚本名>/。
+# 机器最多开 6 小时（GitHub 的上限），到 5 小时 45 分时自己正常退出。
+#
+# 启动方式：改动这个文件推到 main 时自动启动；也可以在 Actions 页面手动点 Run workflow。
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/test-machine.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同时只开一台：新的一台排上时，旧的那台被取消
+concurrency:
+  group: test-machine
+  cancel-in-progress: true
+
+jobs:
+  machine:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: 安装 uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 安装依赖
+        run: uv sync
+
+      - name: 一直开着，跑 test-jobs 分支里新来的脚本
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          set -u
+          REPO="$GITHUB_WORKSPACE"
+          JOBS="$RUNNER_TEMP/jobs"        # test-jobs 分支拉到这里
+          RES="$RUNNER_TEMP/results"      # test-results 分支拉到这里
+          START=$(date +%s)
+          END=$((START + 345 * 60))       # 5 小时 45 分后退出
+          LAST_BEAT=0
+
+          # test-results 分支：已经存在就接着往上加，不存在就新建
+          mkdir -p "$RES" && cd "$RES"
+          git init -q -b test-results
+          git remote add origin "$REMOTE"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          if git fetch -q origin test-results 2>/dev/null; then
+            git reset -q --hard FETCH_HEAD
+          fi
+
+          push_results() {
+            cd "$RES"
+            git add -A
+            git commit -q -m "$1" || true
+            git push -q origin test-results || { git fetch -q origin test-results && git rebase -q FETCH_HEAD && git push -q origin test-results; }
+          }
+
+          beat() {
+            {
+              echo "机器：$(sw_vers -productName) $(sw_vers -productVersion)（$(uname -m)）"
+              echo "开机：$(date -r "$START" '+%F %T %Z')"
+              echo "最近一次心跳：$(date '+%F %T %Z')"
+              echo "计划关机：$(date -r "$END" '+%F %T %Z')"
+              echo "run：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            } > "$RES/heartbeat.txt"
+            push_results "心跳 $(date '+%T')"
+            LAST_BEAT=$(date +%s)
+          }
+
+          beat
+
+          while [ "$(date +%s)" -lt "$END" ]; do
+            # 拉 test-jobs 分支；分支还不存在时什么都不做
+            rm -rf "$JOBS"
+            if git clone -q --depth 1 --branch test-jobs "$REMOTE" "$JOBS" 2>/dev/null; then
+              for job in "$JOBS"/jobs/*.sh; do
+                [ -f "$job" ] || continue
+                name=$(basename "$job" .sh)
+                OUT="$RES/results/$name"
+                [ -f "$OUT/exit_code" ] && continue      # 跑过了
+
+                mkdir -p "$OUT"
+                cp "$job" "$OUT/script.sh"
+                echo "开始：$(date '+%F %T %Z')" > "$OUT/time.txt"
+                push_results "开始跑 $name"
+
+                # 每个脚本跑之前，把仓库更新到最新的 main
+                cd "$REPO"
+                git fetch -q origin main && git reset -q --hard origin/main
+                git submodule update -q --init --recursive
+                uv sync -q
+
+                # 脚本在仓库根目录跑，最多 30 分钟；$OUT 里写的文件都会推回去
+                export OUT
+                # macOS 没有 timeout 命令，用 perl 的 alarm 到时间结束脚本
+                perl -e 'alarm shift; exec @ARGV' 1800 bash "$job" > "$OUT/output.txt" 2>&1
+                echo $? > "$OUT/exit_code"
+                echo "结束：$(date '+%F %T %Z')" >> "$OUT/time.txt"
+                push_results "跑完 $name（退出码 $(cat "$OUT/exit_code")）"
+              done
+            fi
+
+            # 每 5 分钟推一次心跳，用来确认机器还开着
+            if [ $(( $(date +%s) - LAST_BEAT )) -ge 300 ]; then beat; fi
+            sleep 10
+          done
+
+          echo "关机：$(date '+%F %T %Z')（到了 5 小时 45 分）" >> "$RES/heartbeat.txt"
+          push_results "测试机关机"
