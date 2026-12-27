@@ -3,3 +3,4 @@
 最近一次心跳：2026-12-27 12:03:09 UTC
 计划关机：2026-12-27 12:08:16 UTC
 run：https://github.com/Solomenn/xhs-ocr/actions/runs/52068386179
+关机：2026-12-27 12:08:17 UTC（到了 5 小时 45 分）
