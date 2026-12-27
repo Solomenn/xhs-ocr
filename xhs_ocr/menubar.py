@@ -615,8 +615,9 @@ class App:
     # ---------- 登录小红书 ----------
 
     def xhs_login(self):
-        """打开小红书首页，没登录时它自己弹出二维码，你用小红书 App 扫码。窗口开着时每秒看一次登录了没有：
-        还没登录 → 接着等
+        """打开小红书首页，你用小红书 App 扫二维码。窗口开着时每秒看一次登录了没有：
+        还没登录，二维码没有自己弹出来（从国外的网络打开时是这样） → 替你点一次网页上的"登录"按钮，让它弹出来
+        还没登录，二维码已经弹出来了 → 接着等
         登录了 → 关掉登录窗口，小窗口重新读取刚才那条笔记的评论
         你自己关掉了窗口 → 不再看
         """
@@ -631,7 +632,11 @@ class App:
         if already:
             return
         check = """(() => { const s = window.__INITIAL_STATE__, v = s && s.user && s.user.loggedIn;
-            return Boolean(v && typeof v === "object" ? v._rawValue ?? v._value : v); })()"""
+            if (v && typeof v === "object" ? v._rawValue ?? v._value : v) return true;
+            window.__waited = (window.__waited || 0) + 1;
+            const b = document.querySelector("#login-btn, .login-btn");
+            if (window.__waited === 4 && b && !document.querySelector(".login-container, .login-modal")) b.click();
+            return false; })()"""
 
         def poll(timer):
             if not self.xhs_login_window.isVisible() and not self.xhs_login_window.isMiniaturized():
