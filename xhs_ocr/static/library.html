@@ -123,7 +123,7 @@ figure .pic button{top:8px;right:8px;width:30px;height:30px;background:rgba(0,0,
 figure .pic button.done{color:#7dffb3 !important}
 .copied{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.72);color:#fff;
   font:14px var(--ui);padding:8px 16px;border-radius:8px;pointer-events:none}
-/* 知乎评论：放在正文后面，默认展开 */
+/* 评论：放在正文后面，默认展开 */
 .comments{margin:3em 0 0;padding-top:1.4em;border-top:1px solid var(--line);font-family:var(--ui)}
 .comments.none{font-size:13px;color:var(--muted)}
 .comments summary{position:relative;cursor:pointer;font-size:15px;font-weight:600;color:var(--text);padding-right:40px}
@@ -207,7 +207,7 @@ if (!native) {
 // 窄窗口里目录栏收起来，点左上角 ☰ 打开；点了列表里的帖子再收起
 document.getElementById("menu").onclick = () => document.body.classList.toggle("menu");
 
-// 搜索：标题、作者、正文、每张图片上的文字、知乎评论里，只要有一处包含输入的字，就留在列表里
+// 搜索：标题、作者、正文、每张图片上的文字、评论里，只要有一处包含输入的字，就留在列表里
 function matches(note, query) {
   if (!query) return true;
   const comments = (note.comments || []).flatMap((c) => [c.author, c.text, ...c.replies.flatMap((r) => [r.author, r.text])]);
@@ -710,8 +710,9 @@ function show(id) {
       },
     );
   }
-  const comments = commentsBlock(note, true);
-  if (comments) art.append(comments);
+  const comments = document.createElement("div");
+  art.append(comments);
+  commentsBlock(note, comments, true);
   window.scrollTo(0, 0);
 }
 

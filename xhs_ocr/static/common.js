@@ -221,7 +221,7 @@ async function copyRich(blocks) {
   await navigator.clipboard.write([new ClipboardItem({ "text/html": html, "text/plain": new Blob([plain], { type: "text/plain" }) })]);
 }
 
-// 知乎评论（note.comments，每条的样子见 xhs_ocr/zhihu_extract.js 里 loadComments 的注释）
+// 评论（note.comments，每条的样子见 xhs_ocr/zhihu_comments.js 开头的注释；小红书的样子一样）
 // 复制时的文字：每条评论一段，第一行"作者（IP 属地）· 时间 · 赞 N"，下一行是评论；回复缩进两格，写成"作者 回复 某某"
 // 例子："评论 21 条\n\n梁非凡 · 2026-12-19 10:02 · 赞 37\n文化工作者要有文化\n  Hongssd 回复 养猪就用金坷垃 · …\n  这种稿子……"
 function commentLine(c, isReply) {
@@ -238,30 +238,25 @@ function commentsText(note) {
   return parts.join("\n\n");
 }
 
-// 把评论画成一块，返回这块元素；没有评论时返回 null。
-// 标题写"评论 N 条"（N 是知乎显示的总数，含回复）；读到的比总数少时（超过 200 条、或者读到一半出错）后面注明读到了几条。
-// 标题右边一个按钮复制全部评论（commentsText）。open 为 false 时整块收起，点标题展开。
-// 一条评论都没读到、但有出错原因时（例如没登录知乎），整块只写一行原因。
-function commentsBlock(note, open) {
-  if (note.source !== "zhihu") return null;
-  if (!note.comments || !note.comments.length) {
-    if (!note.comments_error) return null;
-    const line = document.createElement("div");
-    line.className = "comments none";
-    line.textContent = `评论没读到：${note.comments_error}。` + (note.comments_error.includes("登录") ? "右键点菜单栏图标，选「知乎」登录后重新读取。" : "");
-    return line;
-  }
-  const read = note.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
-  const total = note.comments_total || read;
+// 把评论画进 box，评论还在后台读时，读到新的就补进去。box 是一个空元素；没有评论、也没有在读时，box 藏起来。
+//   正在读     → 标题写"评论 412 条，正在读（已读到 120 条）"
+//   读完了     → 标题写"评论 N 条"（N 是网站显示的总数，含回复）；读到的比总数少时，后面注明读到了几条，有原因的写上原因
+//   一条都没读到，有原因 → 只写一行原因；原因是没登录时，后面放一个登录按钮（只在 Mac 菜单栏的小窗口里）
+// 标题右边的按钮复制到现在读到的全部评论（commentsText）。open 为 false 时整块收起，点标题展开。
+// 返回 reread()：登录以后调用它，重新读一次评论；上一次不是因为没登录而停下的话，什么都不做
+function commentsBlock(note, box, open) {
   const block = document.createElement("details");
   block.className = "comments";
   block.open = open;
   const summary = document.createElement("summary");
-  summary.textContent = `评论 ${total} 条` + (read < total ? `（读到 ${read} 条）` : "");
+  const label = document.createElement("span");
   const copy = button(ICON.copy, "复制全部评论", () => copyText(commentsText(note)));
   copy.addEventListener("click", (e) => e.preventDefault());  // 点按钮不展开 / 收起
-  summary.append(copy);
+  summary.append(label, copy);
   block.append(summary);
+  const line = document.createElement("div");
+  line.className = "comments none";
+
   const item = (c, isReply) => {
     const div = document.createElement("div");
     div.className = isReply ? "cm reply" : "cm";
@@ -274,12 +269,86 @@ function commentsBlock(note, open) {
     div.append(who, text);
     return div;
   };
-  for (const c of note.comments) {
-    const div = item(c, false);
-    for (const r of c.replies) div.append(item(r, true));
-    block.append(div);
-  }
-  return block;
+  // 已经画出来的评论：drawn[i] = { div: 第 i 条评论的元素, replies: 画的时候它有几条回复 }
+  // 收起时不画，展开时才画；有新评论时只画新的，回复变多了的那条重画，其余不动
+  const drawn = [];
+  const draw = () => {
+    if (!block.open) return;
+    // 记住屏幕上第一条完整露出来的评论在哪，画完再滚回去，免得上面插进新回复时正在看的内容往下跑
+    const seen = drawn.findIndex((d) => d.div.getBoundingClientRect().top >= 0);
+    const before = seen > 0 ? drawn[seen].div.getBoundingClientRect().top : null;
+    note.comments.forEach((c, i) => {
+      if (drawn[i] && drawn[i].replies === c.replies.length) return;
+      const div = item(c, false);
+      div.append(...c.replies.map((r) => item(r, true)));
+      if (drawn[i]) drawn[i].div.replaceWith(div);
+      else block.append(div);
+      drawn[i] = { div, replies: c.replies.length };
+    });
+    if (before !== null) window.scrollBy(0, drawn[seen].div.getBoundingClientRect().top - before);
+  };
+  block.addEventListener("toggle", draw);
+
+  let state = "done";
+  const show = () => {
+    const comments = note.comments || [], error = note.comments_error || "";
+    const read = comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+    const total = Math.max(note.comments_total || 0, read);
+    box.hidden = !read && !error && state !== "reading";
+    if (!read) {
+      line.textContent = state === "reading" ? "正在读评论…" : `评论没读到：${error}。`;
+      if (state !== "reading" && native && error.includes("登录") && box.closest("#result")) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "text-button";
+        b.textContent = `登录${SOURCE_NAME[note.source]}`;
+        b.onclick = () => tell({ action: `${note.source}-login` });
+        line.append(b);
+      }
+      if (line.parentNode !== box) box.replaceChildren(line);
+      return;
+    }
+    label.textContent = `评论 ${total} 条` + (state === "reading" ? `，正在读（已读到 ${read} 条）`
+      : read < total ? `（读到 ${read} 条${error ? "：" + error : ""}）` : "");
+    if (block.parentNode !== box) box.replaceChildren(block);
+    draw();
+  };
+
+  // 每秒问一次 /api/comments/帖子 ID，直到读完；404（没有在读，例如以前收藏的帖子）或者页面换成别的帖子了 → 不再问
+  let version = -1;
+  const watch = async () => {
+    do {
+      try {
+        const res = await fetch(`/api/comments/${note.id}?version=${version}`);
+        if (res.status === 404) { state = "done"; break; }
+        const data = await res.json();
+        if (!box.isConnected) return;
+        const count = (list) => (list || []).reduce((n, c) => n + 1 + c.replies.length, 0);
+        state = data.state;
+        version = data.version;
+        // 收藏里已有的评论比现在读到的多 → 先留着已有的
+        if (data.comments && count(data.comments) >= count(note.comments)) {
+          note.comments = data.comments;
+          note.comments_total = data.total;
+          note.comments_error = data.error;
+        }
+      } catch { /* 这一次没问到，下次再问 */ }
+      window.__commentsState = state;  // GitHub Actions 自动测试读它
+      show();
+      if (state === "reading") await new Promise((resolve) => setTimeout(resolve, 1000));
+    } while (state === "reading" && box.isConnected);
+    show();
+  };
+  window.__commentsState = "reading";
+  show();
+  watch();
+  return async () => {
+    if (state !== "login") return;
+    await fetch(`/api/comments/${note.id}`, { method: "POST" });
+    version = -1;
+    note.comments_error = "";
+    watch();
+  };
 }
 
 // 每隔 0.4 秒问一次 /api/progress/帖子 ID（返回什么见 xhs_ocr/server.py 的 progress），直到每张图片都有结果：
@@ -310,8 +379,9 @@ async function watchProgress(id, alive, onImage, onText) {
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 用 watchProgress 等，哪张图片下载完、识别完，就先显示哪张。
 // tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）。
-// 返回 result = { texts, allText, done }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
-// allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束。
+// 返回 result = { texts, allText, done, rereadComments }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
+// allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束；
+// rereadComments() 在登录以后重新读一次评论。
 function renderNote(root, note, tools = []) {
   root.innerHTML = "";
   const body = [note.title, stripTags(plainText(note.desc))].filter(Boolean).join("\n\n");
@@ -343,7 +413,7 @@ function renderNote(root, note, tools = []) {
   card.append(toolbar, h1, meta, desc);
   root.append(card);
 
-  const result = { texts, allText, done: null };
+  const result = { texts, allText, done: null, rereadComments: null };
   const rows = note.images.map((src, i) => {
     const row = document.createElement("div");
     row.className = "card row";
@@ -383,14 +453,11 @@ function renderNote(root, note, tools = []) {
     };
     return { row, img, src, show, fail };
   });
-  // 知乎评论放在最后，默认收起
-  const comments = commentsBlock(note, false);
-  if (comments) {
-    const box = document.createElement("div");
-    box.className = "card";
-    box.append(comments);
-    root.append(box);
-  }
+  // 评论放在最后，默认收起
+  const box = document.createElement("div");
+  box.className = "card";
+  root.append(box);
+  result.rereadComments = commentsBlock(note, box, false);
   result.done = note.texts || !rows.length ? Promise.resolve() : watchProgress(
     note.id,
     () => rows[0].row.isConnected,

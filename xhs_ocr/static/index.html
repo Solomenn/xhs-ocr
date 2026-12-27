@@ -44,6 +44,7 @@ form.append(button(ICON.books, "打开主界面（收藏）", () => {
 // window.__state：GitHub Actions 自动测试读它判断进行到哪了
 //   idle → loading（正在读取或识别） → done（全部识别完） / error（出错） / login（知乎要登录）
 window.__state = "idle";
+let view = null;  // 现在显示的帖子，renderNote 返回的
 let run = 0;  // 每读一个新帖子加一；旧帖子的结果晚到时，用它判断要不要丢掉
 
 window.setStatus = (msg, error = false) => {
@@ -116,7 +117,7 @@ async function extract() {
   }
   if (myRun !== run) return;
 
-  const view = renderNote(result, note, [starButton(note)]);
+  view = renderNote(result, note, [starButton(note)]);
   window.allText = view.allText;
   window.__readSeconds = (performance.now() - began) / 1000;  // GitHub Actions 自动测试读它：从输入链接到显示正文用了几秒
   if (note.saved) tell({ action: "library-changed" });  // 开了"读取后自动收藏"时，这条已经收藏好了
@@ -151,8 +152,10 @@ if (linkParam) {
   input.value = linkParam;
   extract();
 }
-// 在登录窗口里登录知乎成功后，xhs_ocr/menubar.py 调用这个函数，重新读取刚才那个链接
-window.zhihuLoggedIn = () => { if (window.__state === "login") extract(); };
+// 在登录窗口里登录知乎或小红书成功后，xhs_ocr/menubar.py 调用这个函数：
+//   刚才是正文要登录才能看 → 重新读取那个链接
+//   刚才是评论要登录才能看 → 只重新读评论
+window.loggedIn = () => { if (window.__state === "login") extract(); else if (view) view.rereadComments(); };
 </script>
 </body>
 </html>

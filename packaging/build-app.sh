@@ -17,6 +17,8 @@ uv run --with pyinstaller pyinstaller --noconfirm --clean --windowed \
   --collect-all ocrmac \
   --add-data xhs_ocr/static:xhs_ocr/static \
   --add-data xhs_ocr/zhihu_extract.js:xhs_ocr \
+  --add-data xhs_ocr/zhihu_comments.js:xhs_ocr \
+  --add-data xhs_ocr/xhs_comments.js:xhs_ocr \
   --add-data vendor/XHS-Downloader/locale:xhs_downloader_locale \
   packaging/app_entry.py
 

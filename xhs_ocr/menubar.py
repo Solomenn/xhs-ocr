@@ -1,10 +1,11 @@
 """菜单栏程序。点菜单栏图标弹出小窗口（xhs_ocr/static/index.html）；右键点图标弹出菜单（见 App.show_menu）。
 
-程序里有四样东西：
+程序里有五样东西：
   小窗口     点图标弹出，读取剪贴板里的小红书或知乎链接，显示正文、图片和图片上识别出的文字
   主界面     一个普通窗口（xhs_ocr/static/library.html），显示所有收藏
   知乎读取器 一个看不见的网页视图：打开知乎链接，等页面加载完，读出标题、作者、正文和图片地址
-  登录窗口   打开知乎的登录页，你用知乎 App 扫码登录；登录状态由 macOS 的网页引擎保存，以后不用再登录
+  评论读取器 知乎和小红书各一个：在看不见的窗口里打开帖子的网页，在后台把评论和回复读下来（见 CommentReader）
+  登录窗口   打开知乎或小红书的登录页，你用手机 App 扫码登录；登录状态由 macOS 的网页引擎保存，以后不用再登录
 
 小窗口和主界面里的按钮通过 webkit.messageHandlers.app.postMessage({action: ...}) 让这里做事：
   copy-text     把文字写进系统剪贴板
@@ -12,7 +13,8 @@
   copy-rich     把一个帖子的标题、正文、所有图片和图上的文字按顺序一次写进系统剪贴板（见 copy_rich）
   open-library  打开主界面
   library-changed 在小窗口里收藏或取消收藏了一条帖子：主界面开着的话，更新它的列表
-  zhihu-login   打开登录窗口
+  zhihu-login   打开知乎的登录窗口
+  xhs-login     打开小红书的登录窗口
   open-url      用默认浏览器打开原帖
 """
 
@@ -61,13 +63,14 @@ from AppKit import (
     NSVariableStatusItemLength,
     NSViewController,
     NSWindow,
+    NSWindowStyleMaskBorderless,
     NSWindowStyleMaskClosable,
     NSWindowStyleMaskMiniaturizable,
     NSWindowStyleMaskResizable,
     NSWindowStyleMaskTitled,
     NSWorkspace,
 )
-from Foundation import NSAttributedString, NSData, NSDate, NSMutableAttributedString, NSMakeRect, NSMakeSize, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
+from Foundation import NSAttributedString, NSData, NSDate, NSMutableAttributedString, NSMakeRect, NSMakeSize, NSObject, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL, NSURLRequest
 from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKWebsiteDataStore, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebView, WKWebViewConfiguration
@@ -204,8 +207,14 @@ class NavigationDelegate(NSObject, protocols=[WKNavigationDelegate]):
 DELEGATES = []
 
 
+# 打开小红书时用的浏览器名字：和 Mac 上的 Safari 一样（网页引擎本来就是同一个）。
+# 不写的话网页视图报的名字里没有 "Safari"，有些网站会提示换浏览器
+SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+
 def make_webview(width, height, handler=None, user_agent=None, on_finish=None):
     config = WKWebViewConfiguration.alloc().init()
+    config.setMediaTypesRequiringUserActionForPlayback_(0xFFFFFFFFFFFFFFFF)  # 网页里的视频和声音都不自动播放
     if handler is not None:
         config.userContentController().addScriptMessageHandler_name_(handler, "app")
     webview = WKWebView.alloc().initWithFrame_configuration_(NSMakeRect(0, 0, width, height), config)
@@ -298,6 +307,88 @@ class ZhihuReader:
         self.next()
 
 
+class CommentReader:
+    """在后台读一个网站的帖子评论：每个帖子开一个看不见的窗口，打开帖子的网页，每隔 0.5 秒在里面执行一次 script，读完关掉窗口。
+    script 是 xhs_ocr/zhihu_comments.js 或 xhs_ocr/xhs_comments.js 的内容，它返回什么见那个文件开头的注释。
+    最多同时读 2 个帖子，后来的排队；读评论时照样可以读下一个帖子的正文。
+    """
+
+    OPENING = 40  # 秒：网页这么久还没打开，就算失败
+    SLOTS = 2
+
+    def __init__(self, script: str, user_agent=None):
+        self.script, self.user_agent = script, user_agent
+        self.queue: list[tuple] = []
+        self.running = 0
+
+    def submit(self, url: str, on_update) -> Future:
+        """在网页服务的线程里调用：交给主线程去读，马上返回一个 Future，读完后结果放进去。
+        读的过程中每收到一批评论，在主线程里调用一次 on_update(这一批)。"""
+        future = Future()
+        AppHelper.callAfter(self.enqueue, url, on_update, future)
+        return future
+
+    def enqueue(self, *job):
+        self.queue.append(job)
+        self.next()
+
+    def next(self):
+        if self.queue and self.running < self.SLOTS:
+            self.running += 1
+            self.read(*self.queue.pop(0))
+
+    def read(self, url: str, on_update, future: Future):
+        # 小红书要滚动页面才会接着给评论，而网页引擎发现窗口看不见时会停掉滚动和定时器。所以：
+        #   网页放进一个真的窗口里，窗口放在屏幕外面
+        #   关掉网页引擎的"窗口被挡住就停下"（_setWindowOcclusionDetectionEnabled_）
+        #   告诉 macOS 正在干活，别因为应用在后台就放慢它（beginActivityWithOptions，读完 endActivity）
+        webview = make_webview(1200, 900, user_agent=self.user_agent)
+        if webview.respondsToSelector_("_setWindowOcclusionDetectionEnabled:"):
+            webview._setWindowOcclusionDetectionEnabled_(False)
+        window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            NSMakeRect(-20000, -20000, 1200, 900), NSWindowStyleMaskBorderless, NSBackingStoreBuffered, False
+        )
+        window.setReleasedWhenClosed_(False)
+        window.setContentView_(webview)
+        window.orderFrontRegardless()
+        working = NSProcessInfo.processInfo().beginActivityWithOptions_reason_(0x00FFFFFF & ~(1 << 20), "读评论")
+        load(webview, url)
+        state = {"deadline": time.time() + self.OPENING, "done": False}
+
+        def finish(timer, data):
+            if state["done"]:
+                return
+            state["done"] = True
+            timer.invalidate()
+            webview.stopLoading()
+            window.setContentView_(None)
+            window.close()
+            NSProcessInfo.processInfo().endActivity_(working)
+            if not future.done():
+                future.set_result(data)
+            self.running -= 1
+            self.next()
+
+        def poll(timer):
+            def got(result, _error):
+                if state["done"]:
+                    return
+                data = json.loads(result) if result else {"state": "loading"}
+                if data["state"] in ("done", "login"):
+                    finish(timer, data)
+                elif data["state"] == "reading":
+                    state["deadline"] = time.time() + self.OPENING
+                    if "comments" in data:
+                        on_update(data)
+
+            if time.time() > state["deadline"]:
+                finish(timer, {"state": "done", "error": f"帖子的网页 {self.OPENING} 秒都没反应"})
+            else:
+                webview.evaluateJavaScript_completionHandler_(self.script, got)
+
+        every(0.5, poll)
+
+
 class ClickTarget(NSObject):
     """菜单栏图标和右键菜单需要一个 Objective-C 对象来接收点击，这里转给 App。"""
 
@@ -317,6 +408,9 @@ class ClickTarget(NSObject):
 
     def zhihuLogin_(self, _sender):
         self.app.zhihu_login()
+
+    def xhsLogin_(self, _sender):
+        self.app.xhs_login()
 
     def deepseekKey_(self, _sender):
         self.app.ask_deepseek_key()
@@ -368,9 +462,17 @@ class App:
         self.library_window = None
         self.login_webview = None
         self.login_window = None
+        self.xhs_login_webview = None
+        self.xhs_login_window = None
 
         self.zhihu = ZhihuReader()
         server.ZHIHU_FETCHER = self.zhihu.submit
+        here = Path(__file__).resolve().parent
+        self.comments = {
+            "zhihu": CommentReader((here / "zhihu_comments.js").read_text()),
+            "xhs": CommentReader((here / "xhs_comments.js").read_text(), user_agent=SAFARI),
+        }
+        server.COMMENT_READERS = {site: reader.submit for site, reader in self.comments.items()}
 
     # ---------- 小窗口 ----------
 
@@ -423,6 +525,7 @@ class App:
           打开收藏文件夹             （在访达里打开 server.LIBRARY）
           ──
           知乎：已登录，点这里重新登录 / 未登录，点这里登录（点了都打开登录窗口）
+          小红书：已登录（灰的，不能点） / 未登录，点这里登录（登录了才能读评论）
           DeepSeek API key：已设置 / 未设置（点了弹出输入框）
           ──
           读取后自动收藏到「未分类」  （前面打勾 = 开着；点一下开、再点一下关，存在 server.SETTINGS_FILE 里）
@@ -434,6 +537,7 @@ class App:
             [("打开主界面", "openLibrary:"), ("打开收藏文件夹", "openFolder:")],
             [
                 ("知乎：已登录，点这里重新登录" if self.zhihu_logged_in else "知乎：未登录，点这里登录", "zhihuLogin:"),
+                ("小红书：已登录", None) if server.read_settings()["xhs_login"] else ("小红书：未登录，点这里登录（读评论用）", "xhsLogin:"),
                 ("DeepSeek API key：已设置" if deepseek_key() else "DeepSeek API key：未设置，点这里设置", "deepseekKey:"),
             ],
         ]
@@ -506,7 +610,44 @@ class App:
         if "zhihu.com" in url and "signin" not in url and "unhuman" not in url:
             self.zhihu_logged_in = True
             self.login_window.orderOut_(None)
-            self.webview.evaluateJavaScript_completionHandler_("window.zhihuLoggedIn && window.zhihuLoggedIn()", None)
+            self.webview.evaluateJavaScript_completionHandler_("window.loggedIn && window.loggedIn()", None)
+
+    # ---------- 登录小红书 ----------
+
+    def xhs_login(self):
+        """打开小红书首页，没登录时它自己弹出二维码，你用小红书 App 扫码。窗口开着时每秒看一次登录了没有：
+        还没登录 → 接着等
+        登录了 → 关掉登录窗口，小窗口重新读取刚才那条笔记的评论
+        你自己关掉了窗口 → 不再看
+        """
+        self.popover.performClose_(None)
+        if self.xhs_login_window is None:
+            self.xhs_login_webview = make_webview(1000, 720, user_agent=SAFARI)
+            self.xhs_login_window = make_window("登录小红书", 1000, 720, self.xhs_login_webview)
+        load(self.xhs_login_webview, "https://www.xiaohongshu.com/explore")
+        already = self.xhs_login_window.isVisible()  # 窗口本来就开着 → 上次的定时器还在走，不再加一个
+        self.xhs_login_window.makeKeyAndOrderFront_(None)
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        if already:
+            return
+        check = """(() => { const s = window.__INITIAL_STATE__, v = s && s.user && s.user.loggedIn;
+            return Boolean(v && typeof v === "object" ? v._rawValue ?? v._value : v); })()"""
+
+        def poll(timer):
+            if not self.xhs_login_window.isVisible() and not self.xhs_login_window.isMiniaturized():
+                timer.invalidate()
+                return
+
+            def got(logged_in, _error):
+                if logged_in and timer.isValid():
+                    timer.invalidate()
+                    server.write_settings({"xhs_login": True})
+                    self.xhs_login_window.orderOut_(None)
+                    self.webview.evaluateJavaScript_completionHandler_("window.loggedIn && window.loggedIn()", None)
+
+            self.xhs_login_webview.evaluateJavaScript_completionHandler_(check, got)
+
+        every(1.0, poll)
 
     # ---------- 页面发来的消息 ----------
 
@@ -525,6 +666,8 @@ class App:
                 self.library_webview.evaluateJavaScript_completionHandler_("window.reloadLibrary && window.reloadLibrary()", None)
         elif action == "zhihu-login":
             self.zhihu_login()
+        elif action == "xhs-login":
+            self.xhs_login()
         elif action == "open-url":
             NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(str(message["url"])))
 
@@ -687,6 +830,10 @@ class SelfTest:
         self.screenshot("2-知乎-小窗口.png")
         R["知乎星星"] = yield from self.eval(W, "document.querySelector(\"button[title='取消收藏']\") ? '实心（已收藏）' : '空心'")
         yield from self.sleep(3)
+        waited = time.time()  # 评论在后台读，最多等 2 分钟
+        while time.time() - waited < 120 and (yield from self.eval(W, "window.__commentsState")) == "reading":
+            yield from self.sleep(1)
+        R["知乎评论读了几秒"] = round(time.time() - waited, 1)
         R["知乎自动收藏了"] = any(server.LIBRARY.glob("zhihu-*/note.json"))
         for path in server.LIBRARY.glob("zhihu-*/note.json"):
             record = json.loads(path.read_text())
@@ -784,7 +931,7 @@ class SelfTest:
             and R.get("小窗口复制全部图文", {}).get("网页格式里的图片数") == R.get("小红书图片数")
             and (R.get("主界面复制全部图文", {}).get("富文本里的图片数") or 0) > 0
             and len(R.get("文件夹", {}).get("of", {})) == 2
-            and len(R.get("右键菜单", [])) == 6
+            and len(R.get("右键菜单", [])) == 7
         )
         R["结论"] = "通过" if ok else "失败"
         (self.out / "selftest.json").write_text(json.dumps(R, ensure_ascii=False, indent=2))

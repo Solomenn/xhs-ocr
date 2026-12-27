@@ -10,6 +10,8 @@ POST   /api/note           页面传来用户贴进的链接（或整段分享�
 GET    /img/{id}/{i}       返回第 i 张图片的字节，给页面显示；还没下载完就等它下载完
 GET    /api/ocr/{id}/{i}   识别第 i 张图片上的文字，识别完返回这段文字
 GET    /api/progress/{id}  每张图片下载完没有、识别出的文字，马上返回；页面隔一会儿问一次
+GET    /api/comments/{id}  到现在读到的评论，马上返回；评论在后台读，页面隔一会儿问一次
+POST   /api/comments/{id}  重新读一次评论（登录知乎或小红书以后用）
 
 收藏（存在 LIBRARY/帖子 ID/ 里：note.json 加上每张图片的文件；LIBRARY 在哪见下面的 LIBRARY）
 POST   /api/library/{id}   收藏这条帖子，马上返回；图片和图上的文字在后台补进收藏
@@ -111,6 +113,7 @@ NOTES: dict[str, dict] = {}
 IMAGES: dict[str, list[tuple[bytes, str] | None]] = {}
 DOWNLOADS: dict[str, list[asyncio.Task]] = {}
 TEXTS: dict[str, dict[int, str]] = {}
+#   COMMENTS[帖子 ID] = 评论读到哪了，见下面的 start_comments
 KEEP_NOTES = 20
 
 # 每识别一张图片记一次用的是哪种识别，GitHub Actions 自动测试时检查
@@ -124,6 +127,13 @@ ENGINES_USED: list[str] = []
 #   {"state": "login"}  这条内容要登录知乎才能看
 #   {"state": "error", "message": ...}
 ZHIHU_FETCHER = None
+# 读评论用的函数，启动时设置：
+#   Mac 菜单栏 → {"xhs": CommentReader 的 submit, "zhihu": CommentReader 的 submit}（xhs_ocr/menubar.py）
+#   服务器     → {"zhihu": ZhihuBrowser.read_comments}（xhs_ocr/zhihu_browser.py）；服务器上不读小红书评论
+# 传入 (帖子链接, on_update)，返回 Future 或协程；读的过程中每隔约 2 秒调用一次 on_update(到现在读到的)，读完的结果是
+#   {"state": "done", "comments": [...], "total": 总数, "error": 没读完的原因}   comments 里每条的样子见 xhs_ocr/zhihu_comments.js
+#   {"state": "login"}  要登录才能看评论
+COMMENT_READERS: dict = {}
 # 服务器上的知乎浏览器（ZhihuBrowser），给 /zhihu/login 扫码登录用；Mac 菜单栏里是 None（在菜单栏的登录窗口里登录）
 ZHIHU_BROWSER = None
 
@@ -320,7 +330,7 @@ async def note(request: NoteRequest):
     TEXT_TASKS.pop(note_id, None)
     while len(NOTES) > KEEP_NOTES:
         oldest = next(iter(NOTES))
-        for cache in (NOTES, IMAGES, DOWNLOADS, TEXTS, POST_JOBS, TEXT_TASKS):
+        for cache in (NOTES, IMAGES, DOWNLOADS, TEXTS, POST_JOBS, TEXT_TASKS, COMMENTS):
             cache.pop(oldest, None)
 
     saved = (LIBRARY / note_id / "note.json").exists()
@@ -330,10 +340,106 @@ async def note(request: NoteRequest):
     if not saved and read_settings()["auto_save"]:
         await save(note_id)
         saved = True
+    start_comments(note_id)
     return data | {
         "images": [f"/img/{note_id}/{i}" for i in range(len(urls))],
         "saved": saved,
     }
+
+
+# ---------- 评论 ----------
+# 正文先返回给页面，评论在后台读。COMMENTS[帖子 ID] 是一个字典：
+#   state     "reading" 正在读（开始时）→ "done" 读完了，或者 "login" 要登录才能看
+#   version   从 0 开始，每收到一批新的评论加一；页面用它判断有没有新的
+#   comments、total、error  和 COMMENT_READERS 给的一样
+COMMENTS: dict[str, dict] = {}
+COMMENT_TASKS: set[asyncio.Task] = set()  # 正在读的任务；存着它们，免得还没读完就被 Python 回收
+
+
+def start_comments(note_id: str):
+    """开始在后台读这个帖子的评论；这个帖子的评论正在读 → 不重复开始；没有能读的函数（服务器上的小红书） → 不读。"""
+    note = NOTES[note_id]
+    reader = COMMENT_READERS.get(note["source"])
+    if reader is None or COMMENTS.get(note_id, {}).get("state") == "reading":
+        return
+    progress = {"state": "reading", "version": 0, "comments": [], "total": 0, "error": ""}
+    COMMENTS[note_id] = progress
+    task = asyncio.create_task(read_comments(note_id, note, reader, progress))
+    COMMENT_TASKS.add(task)
+    task.add_done_callback(COMMENT_TASKS.discard)
+
+
+async def read_comments(note_id: str, note: dict, reader, progress: dict):
+    loop = asyncio.get_running_loop()
+
+    def update(data: dict):
+        if progress["state"] != "reading":  # 已经读完了，晚到的旧数据不要
+            return
+        for name in ("comments", "total", "error"):
+            progress[name] = data.get(name) or progress[name]
+        progress["version"] += 1
+        keep_comments(note_id, note, progress)
+
+    try:
+        # on_update 在菜单栏程序的主线程里调用，转到这个线程来处理，免得两边同时写 note.json
+        pending = reader(note["comments_link"], lambda data: loop.call_soon_threadsafe(update, data))
+        result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
+    except Exception as error:
+        result = {"state": "done", "error": f"读评论出错：{error}"}
+    if note["source"] == "xhs" and (result["state"] == "login" or result.get("comments")):
+        write_settings({"xhs_login": result["state"] != "login"})
+    if result["state"] == "login":
+        result = {"state": "login", "error": f"要登录{'知乎' if note['source'] == 'zhihu' else '小红书'}才能看评论"}
+    update(result)
+    progress["state"] = result["state"]
+
+
+def keep_comments(note_id: str, note: dict, progress: dict):
+    """把到现在读到的评论写进 NOTES 里的帖子；这个帖子收藏了 → 也写进收藏的 note.json。
+    收藏里已有的评论比现在读到的多（例如以前读完过，现在重新读到一半） → 收藏里的不动，等读得更多了再换
+    """
+    fields = {"comments": progress["comments"], "comments_total": progress["total"], "comments_error": progress["error"]}
+    note.update(fields)
+    record = saved_record(note_id)
+    if record and count_comments(progress["comments"]) >= count_comments(record.get("comments") or []):
+        write_record(note_id, record | fields)
+
+
+def count_comments(comments: list[dict]) -> int:
+    """评论加回复一共几条。"""
+    return sum(1 + len(c["replies"]) for c in comments)
+
+
+@app.get("/api/comments/{note_id}")
+async def comments(note_id: str, version: int = -1):
+    """页面传来它已经有的 version：
+    还有更新的 → 返回全部评论
+    没有更新的 → 只返回 state 和 version，不带评论，免得几千条评论反复传
+    """
+    if note_id not in COMMENTS:
+        raise HTTPException(404, "没有在读这个帖子的评论")
+    progress = COMMENTS[note_id]
+    if progress["version"] == version:
+        return {"state": progress["state"], "version": version}
+    return progress
+
+
+@app.post("/api/comments/{note_id}")
+async def reread_comments(note_id: str):
+    if note_id not in NOTES:
+        raise HTTPException(404, "这个帖子已经不在内存里了，请重新读取")
+    start_comments(note_id)
+    return {"state": COMMENTS.get(note_id, {}).get("state", "done")}
+
+
+def xhs_comments_link(work_id: str, link: str) -> str:
+    """读评论时要打开的笔记网页地址。小红书的网页要带着分享链接里的 xsec_token 才能打开，所以从 link 里取出来。
+    例子：link 是 https://www.xiaohongshu.com/discovery/item/6b2e9c48…?app_platform=ios&xsec_token=AB1&xsec_source=app_share
+         → https://www.xiaohongshu.com/explore/6b2e9c48…?xsec_token=AB1&xsec_source=app_share
+    """
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit((re.search(r"https?://[^\s，。】]+", link) or [link])[0]).query)
+    kept = {name: query[name][0] for name in ("xsec_token", "xsec_source") if name in query}
+    return f"https://www.xiaohongshu.com/explore/{work_id}" + (f"?{urllib.parse.urlencode(kept)}" if kept else "")
 
 
 async def read_xhs(link: str) -> dict:
@@ -385,6 +491,7 @@ async def read_xhs(link: str) -> dict:
         "author": data.get("作者昵称") or "",
         "type": data.get("作品类型") or "",
         "image_urls": urls,
+        "comments_link": xhs_comments_link(data["作品ID"], link),
     }
 
 
@@ -416,10 +523,7 @@ async def read_zhihu(link: str) -> dict:
         "author": result.get("author") or "",
         "type": "回答" if "answer" in note_id else "文章",
         "image_urls": result.get("images") or [],
-        # 评论：每条的样子见 xhs_ocr/zhihu_extract.js 里 loadComments 的注释；评论总数是知乎显示的数（含回复）
-        "comments": result.get("comments") or [],
-        "comments_total": result.get("commentsTotal") or 0,
-        "comments_error": result.get("commentsError") or "",
+        "comments_link": url,
     }
 
 
@@ -857,13 +961,14 @@ async def move_to_folder(request: MoveRequest):
 
 
 # ---------- 设置 ----------
-# 存在 SETTINGS_FILE 里，现在只有一项：
+# 存在 SETTINGS_FILE 里：
 #   auto_save  读取一条帖子以后要不要自动收藏
 #              True  → 自动收藏，放进"未分类"
 #              False → 不收藏，点星星才收藏（默认）
+#   xhs_login  小红书登录了没有，右键菜单里显示用；在登录窗口登录成功 → True，读评论时发现没登录 → False（默认）
 # Mac 上在菜单栏图标的右键菜单里改（xhs_ocr/menubar.py 直接调用 read_settings / write_settings）
 SETTINGS_FILE = LIBRARY / "settings.json"
-DEFAULT_SETTINGS = {"auto_save": False}
+DEFAULT_SETTINGS = {"auto_save": False, "xhs_login": False}
 
 
 def read_settings() -> dict:
