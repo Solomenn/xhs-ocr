@@ -1,0 +1,6 @@
+1-只启动 06:33:34
+2-读完知乎 06:33:47
+{'state': 'login'}
+3-读小红书 06:34:00
+Timestamp               Ty Process[PID:TID]
+2026-12-27 06:34:00.209 Df log[15646:b817] [com.apple.log:] log run noninteractively, parent: 14537 (bash), args: 'log' 'show' '--last' '3m' '--predicate' 'eventMessage CONTAINS[c] "local network"' '--style' 'compact'
