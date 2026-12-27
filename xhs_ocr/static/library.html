@@ -126,6 +126,7 @@ figure .pic button.done{color:#7dffb3 !important}
 /* 评论：放在正文后面，默认展开 */
 .comments{margin:3em 0 0;padding-top:1.4em;border-top:1px solid var(--line);font-family:var(--ui)}
 .comments.none{font-size:13px;color:var(--muted)}
+.comments button.text-button{border:0;border-radius:7px;background:var(--accent);color:#fff;font:13px var(--ui);padding:4px 12px;margin-left:8px;cursor:pointer}
 .comments summary{position:relative;cursor:pointer;font-size:15px;font-weight:600;color:var(--text);padding-right:40px}
 .comments summary button{position:absolute;right:0;top:-6px;width:30px;height:30px;border:0;background:none;border-radius:7px;display:grid;place-items:center;color:var(--muted);cursor:pointer}
 .comments summary button:hover{background:#eceef1;color:var(--text)}
@@ -196,6 +197,7 @@ const foldersEl = document.getElementById("folders");
 const moveTo = document.getElementById("moveTo");
 let shownIds = [];    // 左边列表里现在显示的帖子 ID，从上到下（drawToc 写）
 let lastClicked = null;  // 多选时上一次点的帖子 ID：按住 Shift 点另一条时，选上这两条之间的所有帖子
+let rereadComments = null;  // 右边正在看的帖子的 commentsBlock 返回的函数，登录以后重新读评论用
 let pending = null;   // 刚取消收藏、还在等撤销的帖子：{ removed: [{ note, index }], timer }
 
 // 在浏览器里（例如 iPhone）打开时，顶栏左边加一个回到提取页面的按钮；Mac 上主界面是单独的窗口，不需要
@@ -712,7 +714,7 @@ function show(id) {
   }
   const comments = document.createElement("div");
   art.append(comments);
-  commentsBlock(note, comments, true);
+  rereadComments = commentsBlock(note, comments, true);
   window.scrollTo(0, 0);
 }
 
@@ -737,6 +739,8 @@ async function load() {
 q.oninput = drawToc;
 // 主界面每次打开时、在小窗口里收藏或取消收藏时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
 window.reloadLibrary = load;
+// 登录知乎或小红书成功后，xhs_ocr/menubar.py 调用这个函数：正在看的帖子刚才因为没登录没读到评论 → 重新读
+window.loggedIn = () => { if (rereadComments) rereadComments(); };
 load();
 </script>
 </body>

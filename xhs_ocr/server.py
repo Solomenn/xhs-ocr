@@ -340,6 +340,7 @@ async def note(request: NoteRequest):
     if not saved and read_settings()["auto_save"]:
         await save(note_id)
         saved = True
+    stop_unsaved_comments(note_id)
     start_comments(note_id)
     return data | {
         "images": [f"/img/{note_id}/{i}" for i in range(len(urls))],
@@ -353,32 +354,49 @@ async def note(request: NoteRequest):
 #   version   从 0 开始，每收到一批新的评论加一；页面用它判断有没有新的
 #   comments、total、error  和 COMMENT_READERS 给的一样
 COMMENTS: dict[str, dict] = {}
-COMMENT_TASKS: set[asyncio.Task] = set()  # 正在读的任务；存着它们，免得还没读完就被 Python 回收
+COMMENT_TASKS: dict[str, asyncio.Task] = {}  # 帖子 ID → 正在读它的评论的任务，读完就拿掉
+
+
+def stop_unsaved_comments(note_id: str):
+    """读取了新帖子 note_id 时调用：以前的帖子没收藏的，小窗口里已经看不到了，停下它们的评论，让新帖子马上开始读。
+    收藏了的帖子 → 接着在后台读完
+    """
+    for other, task in list(COMMENT_TASKS.items()):
+        if other != note_id and saved_record(other) is None:
+            task.cancel()
+            COMMENTS.pop(other, None)
 
 
 def start_comments(note_id: str):
-    """开始在后台读这个帖子的评论；这个帖子的评论正在读 → 不重复开始；没有能读的函数（服务器上的小红书） → 不读。"""
+    """开始在后台读这个帖子的评论：
+    没有能读的函数（服务器上的小红书） → 不读
+    这个帖子的评论正在读（同一个链接又读取了一次） → 不重新开始，把已经读到的放进新的 NOTES[note_id]
+    其余 → 从头开始读
+    """
     note = NOTES[note_id]
     reader = COMMENT_READERS.get(note["source"])
-    if reader is None or COMMENTS.get(note_id, {}).get("state") == "reading":
+    if reader is None:
+        return
+    if COMMENTS.get(note_id, {}).get("state") == "reading":
+        keep_comments(note_id, COMMENTS[note_id])
         return
     progress = {"state": "reading", "version": 0, "comments": [], "total": 0, "error": ""}
     COMMENTS[note_id] = progress
     task = asyncio.create_task(read_comments(note_id, note, reader, progress))
-    COMMENT_TASKS.add(task)
-    task.add_done_callback(COMMENT_TASKS.discard)
+    COMMENT_TASKS[note_id] = task
+    task.add_done_callback(lambda done: COMMENT_TASKS.pop(note_id) if COMMENT_TASKS.get(note_id) is done else None)
 
 
 async def read_comments(note_id: str, note: dict, reader, progress: dict):
     loop = asyncio.get_running_loop()
 
     def update(data: dict):
-        if progress["state"] != "reading":  # 已经读完了，晚到的旧数据不要
+        if progress["state"] != "reading" or COMMENTS.get(note_id) is not progress:  # 已经读完或停下了，晚到的旧数据不要
             return
         for name in ("comments", "total", "error"):
             progress[name] = data.get(name) or progress[name]
         progress["version"] += 1
-        keep_comments(note_id, note, progress)
+        keep_comments(note_id, progress)
 
     try:
         # on_update 在菜单栏程序的主线程里调用，转到这个线程来处理，免得两边同时写 note.json
@@ -394,12 +412,13 @@ async def read_comments(note_id: str, note: dict, reader, progress: dict):
     progress["state"] = result["state"]
 
 
-def keep_comments(note_id: str, note: dict, progress: dict):
+def keep_comments(note_id: str, progress: dict):
     """把到现在读到的评论写进 NOTES 里的帖子；这个帖子收藏了 → 也写进收藏的 note.json。
     收藏里已有的评论比现在读到的多（例如以前读完过，现在重新读到一半） → 收藏里的不动，等读得更多了再换
     """
     fields = {"comments": progress["comments"], "comments_total": progress["total"], "comments_error": progress["error"]}
-    note.update(fields)
+    if note_id in NOTES:
+        NOTES[note_id].update(fields)
     record = saved_record(note_id)
     if record and count_comments(progress["comments"]) >= count_comments(record.get("comments") or []):
         write_record(note_id, record | fields)

@@ -223,13 +223,18 @@ async function copyRich(blocks) {
 
 // 评论（note.comments，每条的样子见 xhs_ocr/zhihu_comments.js 开头的注释；小红书的样子一样）
 // 复制时的文字：每条评论一段，第一行"作者（IP 属地）· 时间 · 赞 N"，下一行是评论；回复缩进两格，写成"作者 回复 某某"
+// 还没读全时第一行写明读到了几条，例如"评论 412 条（读到 120 条）"
 // 例子："评论 21 条\n\n梁非凡 · 2026-12-19 10:02 · 赞 37\n文化工作者要有文化\n  Hongssd 回复 养猪就用金坷垃 · …\n  这种稿子……"
 function commentLine(c, isReply) {
   const who = isReply && c.replyTo ? `${c.author} 回复 ${c.replyTo}` : c.author;
   return [who + (c.ip ? `（${c.ip}）` : ""), c.time, c.likes ? `赞 ${c.likes}` : ""].filter(Boolean).join(" · ");
 }
+function countComments(comments) {  // 评论加回复一共几条
+  return (comments || []).reduce((n, c) => n + 1 + c.replies.length, 0);
+}
 function commentsText(note) {
-  const parts = [`评论 ${note.comments_total || note.comments.length} 条`];
+  const read = countComments(note.comments), total = Math.max(note.comments_total || 0, read);
+  const parts = [`评论 ${total} 条` + (read < total ? `（读到 ${read} 条）` : "")];
   for (const c of note.comments) {
     const lines = [commentLine(c, false), c.text];
     for (const r of c.replies) lines.push("  " + commentLine(r, true), "  " + r.text.replace(/\n/g, "\n  "));
@@ -241,10 +246,20 @@ function commentsText(note) {
 // 把评论画进 box，评论还在后台读时，读到新的就补进去。box 是一个空元素；没有评论、也没有在读时，box 藏起来。
 //   正在读     → 标题写"评论 412 条，正在读（已读到 120 条）"
 //   读完了     → 标题写"评论 N 条"（N 是网站显示的总数，含回复）；读到的比总数少时，后面注明读到了几条，有原因的写上原因
-//   一条都没读到，有原因 → 只写一行原因；原因是没登录时，后面放一个登录按钮（只在 Mac 菜单栏的小窗口里）
+//   一条都没读到，有原因 → 只写一行原因和怎么办；原因是没登录时，后面放一个登录按钮（loginButton）
 // 标题右边的按钮复制到现在读到的全部评论（commentsText）。open 为 false 时整块收起，点标题展开。
+// onChange({ state, read, total, error })：每次有变化时调用，小窗口用它把评论读到哪了写在最上面。
+//   state 是 "reading"、"login"、"done"（见 xhs_ocr/server.py 的 COMMENTS），或者 "none"（没有在读这个帖子的评论）
 // 返回 reread()：登录以后调用它，重新读一次评论；上一次不是因为没登录而停下的话，什么都不做
-function commentsBlock(note, box, open) {
+function loginButton(source) {  // 打开登录窗口的按钮，只在 Mac 菜单栏程序里用
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "text-button";
+  b.textContent = `登录${SOURCE_NAME[source]}`;
+  b.onclick = () => tell({ action: `${source}-login` });
+  return b;
+}
+function commentsBlock(note, box, open, onChange = () => {}) {
   const block = document.createElement("details");
   block.className = "comments";
   block.open = open;
@@ -289,25 +304,22 @@ function commentsBlock(note, box, open) {
   };
   block.addEventListener("toggle", draw);
 
-  let state = "done";
+  let state = "reading";
   const show = () => {
-    const comments = note.comments || [], error = note.comments_error || "";
-    const read = comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+    const error = note.comments_error || "";
+    const read = countComments(note.comments);
     const total = Math.max(note.comments_total || 0, read);
     box.hidden = !read && !error && state !== "reading";
+    onChange({ state, read, total, error });
     if (!read) {
-      line.textContent = state === "reading" ? "正在读评论…" : `评论没读到：${error}。`;
-      if (state !== "reading" && native && error.includes("登录") && box.closest("#result")) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "text-button";
-        b.textContent = `登录${SOURCE_NAME[note.source]}`;
-        b.onclick = () => tell({ action: `${note.source}-login` });
-        line.append(b);
-      }
+      const canLogin = state === "login" && native;
+      line.textContent = state === "reading" ? "正在读评论…"
+        : `评论没读到：${error}。` + (canLogin ? "" : "重新读取一次这个帖子的链接，会再读一次评论。");
+      if (canLogin) line.append(loginButton(note.source));
       if (line.parentNode !== box) box.replaceChildren(line);
       return;
     }
+    copy.title = read < total ? `复制已经读到的 ${read} 条评论` : "复制全部评论";
     label.textContent = `评论 ${total} 条` + (state === "reading" ? `，正在读（已读到 ${read} 条）`
       : read < total ? `（读到 ${read} 条${error ? "：" + error : ""}）` : "");
     if (block.parentNode !== box) box.replaceChildren(block);
@@ -320,14 +332,13 @@ function commentsBlock(note, box, open) {
     do {
       try {
         const res = await fetch(`/api/comments/${note.id}?version=${version}`);
-        if (res.status === 404) { state = "done"; break; }
+        if (res.status === 404) { state = window.__commentsState = "none"; show(); break; }
         const data = await res.json();
         if (!box.isConnected) return;
-        const count = (list) => (list || []).reduce((n, c) => n + 1 + c.replies.length, 0);
         state = data.state;
         version = data.version;
         // 收藏里已有的评论比现在读到的多 → 先留着已有的
-        if (data.comments && count(data.comments) >= count(note.comments)) {
+        if (data.comments && countComments(data.comments) >= countComments(note.comments)) {
           note.comments = data.comments;
           note.comments_total = data.total;
           note.comments_error = data.error;
@@ -337,7 +348,6 @@ function commentsBlock(note, box, open) {
       show();
       if (state === "reading") await new Promise((resolve) => setTimeout(resolve, 1000));
     } while (state === "reading" && box.isConnected);
-    show();
   };
   window.__commentsState = "reading";
   show();
@@ -346,7 +356,9 @@ function commentsBlock(note, box, open) {
     if (state !== "login") return;
     await fetch(`/api/comments/${note.id}`, { method: "POST" });
     version = -1;
+    state = "reading";
     note.comments_error = "";
+    show();
     watch();
   };
 }
@@ -378,11 +390,11 @@ async function watchProgress(id, alive, onImage, onText) {
 // 把一个帖子画进 root：先是正文卡片，再是每张图片一张卡片（图片 + 图片上识别出的文字）。
 // note.texts 有值（主界面里的收藏）→ 直接显示这些文字；
 // note.texts 没有值（小窗口里刚读取的帖子）→ 用 watchProgress 等，哪张图片下载完、识别完，就先显示哪张。
-// tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）。
+// tools 是正文卡片右上角额外的按钮（收藏、删除、打开原帖）；onComments 是评论有变化时调用的函数（commentsBlock 的 onChange）。
 // 返回 result = { texts, allText, done, rereadComments }：texts[0] 是正文，texts[i + 1] 是第 i 张图片的文字；
 // allText() 返回"复制全部文字"要复制的内容（见 joinAllText）；done 在所有图片都识别完时结束；
 // rereadComments() 在登录以后重新读一次评论。
-function renderNote(root, note, tools = []) {
+function renderNote(root, note, tools = [], onComments = undefined) {
   root.innerHTML = "";
   const body = [note.title, stripTags(plainText(note.desc))].filter(Boolean).join("\n\n");
   const texts = [body];  // texts[0] 是正文，texts[i + 1] 是第 i 张图片上的文字
@@ -457,7 +469,7 @@ function renderNote(root, note, tools = []) {
   const box = document.createElement("div");
   box.className = "card";
   root.append(box);
-  result.rereadComments = commentsBlock(note, box, false);
+  result.rereadComments = commentsBlock(note, box, false, onComments);
   result.done = note.texts || !rows.length ? Promise.resolve() : watchProgress(
     note.id,
     () => rows[0].row.isConnected,

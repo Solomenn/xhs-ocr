@@ -77,12 +77,26 @@ function showLogin(message) {
     statusEl.append(document.createElement("br"), `请在电脑浏览器里打开 ${url} ，用知乎 App 扫码登录一次，再回来重新提取。`);
     return;
   }
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "text-button";
-  b.textContent = "登录知乎";
-  b.onclick = () => tell({ action: "zhihu-login" });
-  statusEl.append(b);
+  statusEl.append(loginButton("zhihu"));
+}
+
+// 评论读到哪了，写在状态那一行的图片后面：评论画在帖子最下面，图片多的时候不往下翻看不到
+//   正在读 → "正在读评论，已读到 120 条…"     读完了 → "评论读到 412 条。"
+//   要登录 → "评论没读到：要登录小红书才能看评论。" 加登录按钮
+// commentsEl 单独更新，不经过 setStatus，免得每来一批评论整行都重新淡入一次
+const commentsEl = document.createElement("span");
+function showComments(note, { state, read, total, error }) {
+  commentsEl.textContent = state === "none" ? ""
+    : state === "reading" ? (read ? `正在读评论，已读到 ${read} 条…` : "正在读评论…")
+    : read ? (read < total ? `评论读到 ${read} 条（共 ${total} 条）。` : `评论读到 ${read} 条。`)
+    : error ? `评论没读到：${error}。` : "没有评论。";
+  if (state === "login" && !read && native) commentsEl.append(loginButton(note.source));
+  if (state === "done" && note.saved) tell({ action: "library-changed" });  // 主界面开着的话，更新后才能搜到评论里的字
+}
+// 图片那一句，后面接上评论那一句
+function setNoteStatus(message) {
+  setStatus(message + " ");
+  statusEl.append(commentsEl);
 }
 
 async function extract() {
@@ -117,20 +131,21 @@ async function extract() {
   }
   if (myRun !== run) return;
 
-  view = renderNote(result, note, [starButton(note)]);
+  commentsEl.textContent = "";
+  view = renderNote(result, note, [starButton(note)], (c) => { if (myRun === run) showComments(note, c); });
   window.allText = view.allText;
   window.__readSeconds = (performance.now() - began) / 1000;  // GitHub Actions 自动测试读它：从输入链接到显示正文用了几秒
   if (note.saved) tell({ action: "library-changed" });  // 开了"读取后自动收藏"时，这条已经收藏好了
   if (note.images.length === 0) {
     window.__state = "done";
-    setStatus(note.type === "视频" ? "这是视频笔记，只有正文。" : "这个帖子没有图片。");
+    setNoteStatus(note.type === "视频" ? "这是视频笔记，只有正文。" : "这个帖子没有图片。");
     return;
   }
-  setStatus(`共 ${note.images.length} 张图片，正在识别文字…`);
+  setNoteStatus(`共 ${note.images.length} 张图片，正在识别文字…`);
   await view.done;
   if (myRun !== run) return;
   window.__state = "done";
-  setStatus(`共 ${note.images.length} 张图片，文字已识别完。`);
+  setNoteStatus(`共 ${note.images.length} 张图片，文字已识别完。`);
 }
 
 form.onsubmit = (e) => { e.preventDefault(); extract(); };

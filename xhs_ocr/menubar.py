@@ -310,7 +310,8 @@ class ZhihuReader:
 class CommentReader:
     """在后台读一个网站的帖子评论：每个帖子开一个看不见的窗口，打开帖子的网页，每隔 0.5 秒在里面执行一次 script，读完关掉窗口。
     script 是 xhs_ocr/zhihu_comments.js 或 xhs_ocr/xhs_comments.js 的内容，它返回什么见那个文件开头的注释。
-    最多同时读 2 个帖子，后来的排队；读评论时照样可以读下一个帖子的正文。
+    最多同时读 2 个帖子，其余的排队，最后提交的先读（它是小窗口里正在看的）；读评论时照样可以读下一个帖子的正文。
+    submit 返回的 Future 被取消（xhs_ocr/server.py 的 stop_unsaved_comments） → 正在读的关掉窗口，排队的不再读。
     """
 
     OPENING = 40  # 秒：网页这么久还没打开，就算失败
@@ -333,9 +334,10 @@ class CommentReader:
         self.next()
 
     def next(self):
+        self.queue = [job for job in self.queue if not job[2].cancelled()]
         if self.queue and self.running < self.SLOTS:
             self.running += 1
-            self.read(*self.queue.pop(0))
+            self.read(*self.queue.pop())
 
     def read(self, url: str, on_update, future: Future):
         # 小红书要滚动页面才会接着给评论，而网页引擎发现窗口看不见时会停掉滚动和定时器。所以：
@@ -364,7 +366,7 @@ class CommentReader:
             window.setContentView_(None)
             window.close()
             NSProcessInfo.processInfo().endActivity_(working)
-            if not future.done():
+            if future.set_running_or_notify_cancel():  # 已经取消了 → 返回 False，不放结果
                 future.set_result(data)
             self.running -= 1
             self.next()
@@ -381,7 +383,9 @@ class CommentReader:
                     if "comments" in data:
                         on_update(data)
 
-            if time.time() > state["deadline"]:
+            if future.cancelled():
+                finish(timer, {})
+            elif time.time() > state["deadline"]:
                 finish(timer, {"state": "done", "error": f"帖子的网页 {self.OPENING} 秒都没反应"})
             else:
                 webview.evaluateJavaScript_completionHandler_(self.script, got)
@@ -407,9 +411,11 @@ class ClickTarget(NSObject):
         NSWorkspace.sharedWorkspace().openURL_(NSURL.fileURLWithPath_(str(server.LIBRARY)))
 
     def zhihuLogin_(self, _sender):
+        self.app.show_after_login = False
         self.app.zhihu_login()
 
     def xhsLogin_(self, _sender):
+        self.app.show_after_login = False
         self.app.xhs_login()
 
     def deepseekKey_(self, _sender):
@@ -464,6 +470,7 @@ class App:
         self.login_window = None
         self.xhs_login_webview = None
         self.xhs_login_window = None
+        self.show_after_login = False  # 登录窗口是从小窗口的登录按钮打开的 → True，登录成功后重新弹出小窗口
 
         self.zhihu = ZhihuReader()
         server.ZHIHU_FETCHER = self.zhihu.submit
@@ -604,13 +611,26 @@ class App:
     def login_page_loaded(self, webview):
         """登录窗口每加载完一个页面调用一次：
         还在登录页 → 等你扫码
-        跳到了知乎的其他页面 → 登录成功：关掉登录窗口，小窗口重新读取刚才要登录的那个链接
+        跳到了知乎的其他页面 → 登录成功：关掉登录窗口，重新读取刚才要登录的内容（见 logged_in）
         """
         url = str(webview.URL().absoluteString()) if webview.URL() else ""
         if "zhihu.com" in url and "signin" not in url and "unhuman" not in url:
             self.zhihu_logged_in = True
             self.login_window.orderOut_(None)
-            self.webview.evaluateJavaScript_completionHandler_("window.loggedIn && window.loggedIn()", None)
+            self.logged_in()
+
+    def logged_in(self):
+        """登录知乎或小红书成功、登录窗口关掉以后：
+        小窗口和主界面都重新读一次刚才因为没登录而没读到的内容
+        登录窗口是从小窗口的登录按钮打开的 → 重新弹出小窗口，看得到正在接着读
+        从右键菜单或主界面打开的 → 不弹小窗口
+        """
+        for webview in (self.webview, self.library_webview):
+            if webview is not None:
+                webview.evaluateJavaScript_completionHandler_("window.loggedIn && window.loggedIn()", None)
+        if self.show_after_login:
+            self.show_after_login = False
+            self.show()
 
     # ---------- 登录小红书 ----------
 
@@ -618,7 +638,7 @@ class App:
         """打开小红书首页，你用小红书 App 扫二维码。窗口开着时每秒看一次登录了没有：
         还没登录，二维码没有自己弹出来（从国外的网络打开时是这样） → 替你点一次网页上的"登录"按钮，让它弹出来
         还没登录，二维码已经弹出来了 → 接着等
-        登录了 → 关掉登录窗口，小窗口重新读取刚才那条笔记的评论
+        登录了 → 关掉登录窗口，重新读取刚才那条笔记的评论（见 logged_in）
         你自己关掉了窗口 → 不再看
         """
         self.popover.performClose_(None)
@@ -648,7 +668,7 @@ class App:
                     timer.invalidate()
                     server.write_settings({"xhs_login": True})
                     self.xhs_login_window.orderOut_(None)
-                    self.webview.evaluateJavaScript_completionHandler_("window.loggedIn && window.loggedIn()", None)
+                    self.logged_in()
 
             self.xhs_login_webview.evaluateJavaScript_completionHandler_(check, got)
 
@@ -669,10 +689,9 @@ class App:
         elif action == "library-changed":
             if self.library_webview is not None:
                 self.library_webview.evaluateJavaScript_completionHandler_("window.reloadLibrary && window.reloadLibrary()", None)
-        elif action == "zhihu-login":
-            self.zhihu_login()
-        elif action == "xhs-login":
-            self.xhs_login()
+        elif action in ("zhihu-login", "xhs-login"):
+            self.show_after_login = self.popover.isShown()  # 小窗口开着时才点得到它里面的按钮；开着主界面时小窗口是关着的
+            self.zhihu_login() if action == "zhihu-login" else self.xhs_login()
         elif action == "open-url":
             NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(str(message["url"])))
 
