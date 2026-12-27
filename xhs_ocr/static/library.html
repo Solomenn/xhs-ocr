@@ -738,7 +738,13 @@ async function load() {
 
 q.oninput = drawToc;
 // 主界面每次打开时、在小窗口里收藏或取消收藏时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
-window.reloadLibrary = load;
+// 刷新会重画左边的列表，所以：
+//   正在输入文件夹名，或者正在拖帖子 → 先不刷新，每 0.5 秒看一次，等做完了再刷新（例如后台刚好读完一个帖子的评论时）
+//   其余 → 马上刷新
+window.reloadLibrary = () => {
+  if (foldersEl.querySelector("input") || dragging) setTimeout(window.reloadLibrary, 500);
+  else load();
+};
 // 登录知乎或小红书成功后，xhs_ocr/menubar.py 调用这个函数：正在看的帖子刚才因为没登录没读到评论 → 重新读
 window.loggedIn = () => { if (rereadComments) rereadComments(); };
 load();
