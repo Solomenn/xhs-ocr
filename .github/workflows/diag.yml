@@ -1,0 +1,21 @@
+name: 查知乎
+on:
+  push:
+    branches: [zhihu-diag]
+permissions:
+  contents: write
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - run: curl -LsSf https://astral.sh/uv/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: uv sync && uv run playwright install --with-deps chromium
+      - run: sudo apt-get install -y fonts-noto-cjk >/dev/null; uv run python diag.py
+        timeout-minutes: 8
+      - if: always()
+        run: |
+          cd out && git init -q -b zhihu-diag-out && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm x
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" zhihu-diag-out
