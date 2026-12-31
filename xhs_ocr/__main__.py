@@ -9,6 +9,7 @@
 
 import os
 import sys
+import time
 
 import uvicorn
 
@@ -18,6 +19,9 @@ def main():
         from . import server
         from .zhihu_browser import ZhihuBrowser
 
+        # 服务器的时钟多半是世界时：收藏时间按北京时间写，和 Mac 上收藏的放在一起排序才对
+        os.environ.setdefault("TZ", "Asia/Shanghai")
+        time.tzset()
         browser = ZhihuBrowser()
         server.ZHIHU_BROWSER = browser
         server.ZHIHU_FETCHER = browser.fetch
