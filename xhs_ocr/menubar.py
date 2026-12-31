@@ -57,8 +57,10 @@ from AppKit import (
     NSScreen,
     NSSecureTextField,
     NSStatusBar,
+    NSTextField,
     NSTextAttachment,
     NSVariableStatusItemLength,
+    NSView,
     NSViewController,
     NSWindow,
     NSWindowStyleMaskClosable,
@@ -72,7 +74,7 @@ from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKWebsiteDataStore, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebView, WKWebViewConfiguration
 
-from . import server
+from . import server, sync
 from .ocr import KEYCHAIN_SERVICE, deepseek_key
 
 HOST = "127.0.0.1"
@@ -321,6 +323,9 @@ class ClickTarget(NSObject):
     def deepseekKey_(self, _sender):
         self.app.ask_deepseek_key()
 
+    def sync_(self, _sender):
+        self.app.ask_sync()
+
     def autoSave_(self, _sender):
         # 开着 → 关掉；关着 → 开
         server.write_settings({"auto_save": not server.read_settings()["auto_save"]})
@@ -371,6 +376,8 @@ class App:
 
         self.zhihu = ZhihuReader()
         server.ZHIHU_FETCHER = self.zhihu.submit
+        # 同步是在网页服务的线程里做的，更新主界面要回到主线程
+        sync.ON_CHANGED = lambda: AppHelper.callAfter(self.library_synced)
 
     # ---------- 小窗口 ----------
 
@@ -415,6 +422,11 @@ class App:
         self.library_window.makeKeyAndOrderFront_(None)
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
 
+    def library_synced(self):
+        """同步改动了收藏 → 主界面开过的话，更新它的列表。"""
+        if self.library_webview is not None:
+            self.library_webview.evaluateJavaScript_completionHandler_("window.syncedLibrary && window.syncedLibrary()", None)
+
     # ---------- 右键菜单 ----------
 
     def show_menu(self):
@@ -424,6 +436,7 @@ class App:
           ──
           知乎：已登录，点这里重新登录 / 未登录，点这里登录（点了都打开登录窗口）
           DeepSeek API key：已设置 / 未设置（点了弹出输入框）
+          iPhone 同步：未设置 / 几点同步完的 / 没同步成的原因（点了弹出输入框，见 sync_title 和 ask_sync）
           ──
           读取后自动收藏到「未分类」  （前面打勾 = 开着；点一下开、再点一下关，存在 server.SETTINGS_FILE 里）
           ──
@@ -435,6 +448,7 @@ class App:
             [
                 ("知乎：已登录，点这里重新登录" if self.zhihu_logged_in else "知乎：未登录，点这里登录", "zhihuLogin:"),
                 ("DeepSeek API key：已设置" if deepseek_key() else "DeepSeek API key：未设置，点这里设置", "deepseekKey:"),
+                (self.sync_title(), "sync:"),
             ],
         ]
         for group in groups:
@@ -485,6 +499,60 @@ class App:
             subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", "deepseek", "-w", key])
         elif answer == NSAlertFirstButtonReturn + 2:  # 第三个按钮"删除已存的 key"
             subprocess.run(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE], capture_output=True)
+
+    def sync_title(self) -> str:
+        """右键菜单里同步那一行的字，按 sync.STATUS 写。"""
+        state, text = sync.STATUS["state"], sync.STATUS["text"]
+        if not sync.read_config().get("url"):
+            return "iPhone 同步：未设置，点这里设置"
+        return "iPhone 同步：" + {"ok": f"{text} 已同步", "syncing": f"正在同步 {text}", "error": text}.get(state, "正在连接")
+
+    def ask_sync(self, problem: str = ""):
+        """弹出输入框，填服务器的地址和网页密码，密码存进钥匙串（服务名 xhs-ocr-sync）：
+          点"保存"（或按回车） → 存下来，马上同步；密码留空时，用以前存的密码
+          连不上，或者密码不对 → 再弹出这个框，写明原因（problem）
+          点"取消"（或按 Esc） → 什么都不改
+          点"停止同步"（已经设置过时才有这个按钮） → 不再同步，两边的收藏都不动
+        """
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        url = sync.read_config().get("url", "")
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("iPhone 同步")
+        alert.setInformativeText_(problem or "填 iPhone 上打开的网址和它的密码。")
+        alert.addButtonWithTitle_("保存")
+        alert.addButtonWithTitle_("取消")
+        if url:
+            alert.addButtonWithTitle_("停止同步")
+        box = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 320, 56))
+        address = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 32, 320, 24))
+        address.setPlaceholderString_("https://xhs.example.com")
+        address.setStringValue_(url)
+        password = NSSecureTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 320, 24))
+        password.setPlaceholderString_("密码")
+        address.setNextKeyView_(password)
+        password.setNextKeyView_(address)
+        box.addSubview_(address)
+        box.addSubview_(password)
+        alert.setAccessoryView_(box)
+        alert.window().setInitialFirstResponder_(password if url else address)
+        self.sync_alert = alert  # 自动测试截图后用它关掉这个框
+        answer = alert.runModal()
+        if answer == NSAlertFirstButtonReturn + 2:
+            sync.set_url("")
+        new_url, new_password = str(address.stringValue()).strip(), str(password.stringValue()).strip()
+        if answer != NSAlertFirstButtonReturn or not new_url:
+            return
+        if new_password:
+            subprocess.run(["security", "add-generic-password", "-U", "-s", sync.SYNC_KEYCHAIN, "-a", "sync", "-w", new_password])
+        sync.set_url(new_url)
+
+        def check(timer):
+            if sync.STATUS["state"] != "waiting":
+                timer.invalidate()
+                if sync.STATUS["state"] == "error":
+                    self.ask_sync(sync.STATUS["text"])
+
+        every(0.5, check)
 
     # ---------- 登录知乎 ----------
 
@@ -784,7 +852,7 @@ class SelfTest:
             and R.get("小窗口复制全部图文", {}).get("网页格式里的图片数") == R.get("小红书图片数")
             and (R.get("主界面复制全部图文", {}).get("富文本里的图片数") or 0) > 0
             and len(R.get("文件夹", {}).get("of", {})) == 2
-            and len(R.get("右键菜单", [])) == 6
+            and len(R.get("右键菜单", [])) == 7
         )
         R["结论"] = "通过" if ok else "失败"
         (self.out / "selftest.json").write_text(json.dumps(R, ensure_ascii=False, indent=2))

@@ -40,11 +40,14 @@ LOCAL_LOCK = threading.Lock()
 
 def deepseek_key() -> str:
     """先看环境变量 DEEPSEEK_API_KEY（服务器和 GitHub Actions 测试用），再看钥匙串；都没有就返回空字符串。"""
-    if key := os.environ.get("DEEPSEEK_API_KEY"):
-        return key
+    return os.environ.get("DEEPSEEK_API_KEY") or read_keychain(KEYCHAIN_SERVICE)
+
+
+def read_keychain(service: str) -> str:
+    """读 macOS 钥匙串里服务名是 service 的密码；没存过，或者不是 Mac → 返回空字符串。"""
     try:
         result = subprocess.run(
-            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+            ["security", "find-generic-password", "-s", service, "-w"],
             capture_output=True,
             text=True,
         )

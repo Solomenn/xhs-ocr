@@ -38,6 +38,9 @@ GET    /zhihu/login        扫码登录页面
 GET    /zhihu/login.png    知乎登录页的截图，里面有二维码
 GET    /zhihu/status       登录了没有
 
+同步（让 Mac 和服务器上的收藏一样，见 xhs_ocr/sync.py）
+/api/sync 开头的几个地址
+
 帖子 ID 的样子：小红书 xhs-6971a639000000002103c9f1，知乎回答 zhihu-answer-123，知乎文章 zhihu-article-456
 """
 
@@ -187,9 +190,11 @@ async def lifespan(_app: FastAPI):
         XHS_CLIENTS[:] = [
             XhsClient(impersonate=name, timeout=20, verify=False, allow_redirects=True) for name in XHS_BROWSERS
         ]
+        syncing = asyncio.create_task(sync.run())
         try:
             yield
         finally:
+            syncing.cancel()
             xhs.html.client = original_client  # 换回 XHS-Downloader 自己创建的那个，由它自己关掉
             for client in XHS_CLIENTS:
                 await client.close()
@@ -212,9 +217,9 @@ LOGIN_COOKIE = "xhs_ocr_login"
 OPEN_PATHS = {"/login", "/icon.png", "/manifest.json", "/common.css", "/motion.css"}  # 不登录也能打开的地址
 
 
-def login_token() -> str:
+def login_token(password: str = PASSWORD) -> str:
     """登录 cookie 的值：用密码算出来的一串字符；改了密码，旧的 cookie 就失效。"""
-    return hmac.new(PASSWORD.encode(), b"xhs-ocr-login", hashlib.sha256).hexdigest()
+    return hmac.new(password.encode(), b"xhs-ocr-login", hashlib.sha256).hexdigest()
 
 
 @app.middleware("http")
@@ -634,6 +639,7 @@ def library_dir(note_id: str) -> Path:
 
 def write_record(note_id: str, record: dict) -> None:
     (library_dir(note_id) / "note.json").write_text(json.dumps(record, ensure_ascii=False, indent=2))
+    sync.wake()
 
 
 @app.post("/api/library/{note_id}")
@@ -649,13 +655,15 @@ async def save(note_id: str):
     saved_at = time.strftime("%Y-%m-%d %H:%M")
     images = [{"file": None, "text": TEXTS[note_id].get(i)} for i in range(len(IMAGES[note_id]))]
     write_record(note_id, NOTES[note_id] | {"saved_at": saved_at, "images": images})
-    task = asyncio.create_task(finish_save(note_id, list(DOWNLOADS[note_id])))
+    task = asyncio.create_task(finish_save(note_id, list(DOWNLOADS[note_id])), name=note_id)
     SAVES.add(task)
     task.add_done_callback(SAVES.discard)
+    task.add_done_callback(lambda _task: sync.wake())  # 图片和文字都补好了，这时才同步这条
     return {"saved": True}
 
 
-SAVES: set[asyncio.Task] = set()  # 正在后台补图片和文字的收藏；存着它们，免得还没做完就被 Python 回收
+# 正在后台补图片和文字的收藏，任务的名字是帖子 ID；存着它们，免得还没做完就被 Python 回收
+SAVES: set[asyncio.Task] = set()
 
 
 async def finish_save(note_id: str, downloads: list[asyncio.Task]):
@@ -683,6 +691,7 @@ async def unsave(note_id: str):
     folders = read_folders()
     if folders["of"].pop(note_id, None) is not None:
         write_folders(folders)
+    sync.wake()
     return {"saved": False}
 
 
@@ -732,6 +741,7 @@ async def save_order(request: OrderRequest):
     """存手动排的顺序。传入 ids：所有收藏的帖子 ID，按左边列表里从上到下的顺序。"""
     LIBRARY.mkdir(parents=True, exist_ok=True)
     ORDER_FILE.write_text(json.dumps(request.ids, ensure_ascii=False))
+    sync.wake()
     return {"saved": True}
 
 
@@ -765,6 +775,7 @@ def read_folders() -> dict:
 def write_folders(data: dict) -> None:
     LIBRARY.mkdir(parents=True, exist_ok=True)
     FOLDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    sync.wake()
 
 
 def check_folder_name(name: str, folders: list[str]) -> str:
@@ -889,3 +900,7 @@ async def set_settings(request: Request):
     body = await request.json()
     write_settings({k: v for k, v in body.items() if k in DEFAULT_SETTINGS})
     return read_settings()
+
+
+# xhs_ocr/sync.py 要用上面的 app 和这些函数，所以放在最后导入
+from . import sync  # noqa: E402

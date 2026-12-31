@@ -4,7 +4,7 @@
 
 菜单栏小工具：在小红书或知乎里复制一个帖子的链接，点菜单栏图标，弹出的小窗口里就显示这个帖子的正文、每张图片，以及每张图片上识别出的文字。每段文字和每张图片旁边都有复制按钮。点星星收藏的帖子，可以在主界面里回看和搜索。
 
-读取小红书笔记用的是 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（放在 vendor/XHS-Downloader）。读取知乎用 macOS 自带的网页引擎（和 Safari 同一个）在后台打开链接：专栏文章不用登录；回答要先在工具里登录一次知乎。识别图片上的文字用 DeepSeek 的 OCR 接口（每 1000 张 1.5 元）；没存 DeepSeek 的 API key，或者 DeepSeek 出错时，用 macOS 自带的文字识别，在本机完成。只能在 Mac 上用。
+读取小红书笔记用的是 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（放在 vendor/XHS-Downloader）。读取知乎用 macOS 自带的网页引擎（和 Safari 同一个）在后台打开链接：专栏文章不用登录；回答要先在工具里登录一次知乎。识别图片上的文字用 DeepSeek 的 OCR 接口（每 1000 张 1.5 元）；没存 DeepSeek 的 API key，或者 DeepSeek 出错时，用 macOS 自带的文字识别，在本机完成。菜单栏应用在 Mac 上用；iPhone 上用网页版，收藏和 Mac 同步，见下面的「在服务器上部署，在 iPhone 上用」。
 
 ## 安装（只做一次）
 
@@ -77,6 +77,16 @@ sudo systemctl restart xhs-ocr
    6. 把快捷指令命名为"图文提取"。
    7. 在小红书或知乎 App 里点"分享"→"更多"→"图文提取"。
 3. 读知乎回答要先登录一次：在电脑浏览器里打开 https://xhs.example.com/zhihu/login，用 iPhone 上的知乎 App 扫页面里的二维码。页面显示"已登录"就好了，登录状态保存在服务器上。
+
+### 5. Mac 和 iPhone 同步收藏
+
+右键点 Mac 菜单栏图标 →「iPhone 同步」，填 https://xhs.example.com 和网页密码，点「保存」。以后两边的收藏自动保持一样：在哪边收藏、取消收藏、移到文件夹、改文件夹名，另一边都跟着变，图片和图上的文字也一起同步。
+
+- 第一次同步时，两边原有的收藏合在一起。
+- Mac 上改动后马上同步；iPhone 上的改动，Mac 开着时 30 秒内同步过来，Mac 没开就等下次打开。
+- iPhone 上切到别的 App 再回来，收藏列表自动更新。
+- 右键菜单里「iPhone 同步」后面写着几点同步完的；没同步成时写着原因。
+- 不想同步了，点「iPhone 同步」→「停止同步」，两边的收藏都留着。
 
 ## 退出和卸载
 

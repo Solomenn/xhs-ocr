@@ -736,6 +736,15 @@ async function load() {
 q.oninput = drawToc;
 // 主界面每次打开时、在小窗口里收藏或取消收藏时，xhs_ocr/menubar.py 调用这个函数，读出最新的收藏
 window.reloadLibrary = load;
+// 同步改动了 Mac 上的收藏时，xhs_ocr/menubar.py 调用这个函数。
+//   正在拖帖子、正在输文件夹名、右键菜单开着 → 重画会打断它们，过 2 秒再看
+//   没在做这些 → 读出最新的收藏
+window.syncedLibrary = () => {
+  if (dragging || ctx.className || foldersEl.querySelector("input")) return setTimeout(window.syncedLibrary, 2000);
+  load();
+};
+// 在浏览器里（例如 iPhone）：切到别的 app 再回来时，读出最新的收藏
+if (!native) document.addEventListener("visibilitychange", () => { if (!document.hidden) window.syncedLibrary(); });
 load();
 </script>
 </body>
