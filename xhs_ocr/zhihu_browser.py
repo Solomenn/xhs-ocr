@@ -5,7 +5,7 @@
 
 ZhihuBrowser 给 xhs_ocr/server.py 用的三个方法：
   fetch(链接)      打开链接，每秒在页面里执行一次 xhs_ocr/zhihu_extract.js，
-                   返回它给出的 {"state": "ok", ...} 或 {"state": "login"}；40 秒还没有结果返回 {"state": "error", ...}。
+                   返回它给出的 {"state": "ok", ...} 或 {"state": "login", ...}；40 秒还没有结果返回 {"state": "error", ...}。
                    一次只读一个链接，后来的排队。
   login_png()      打开知乎登录页（已经开着就不重新打开），返回这一页的截图，截图里有扫码登录的二维码
   logged_in()      浏览器里有知乎的登录 cookie（名字叫 z_c0）→ True，没有 → False
@@ -53,6 +53,9 @@ class ZhihuBrowser:
                     except Exception:
                         # 知乎的反爬检查会让页面自己刷新一次，刷新的那一刻执行脚本会出错，等一秒再试
                         data = {"state": "loading"}
+                    # 知乎拒绝了这次访问，浏览器里却已经登录过知乎 → 再登录也没用，直接报错；没登录过 → 照常返回，让用户去登录
+                    if data.get("blocked") and await self.logged_in():
+                        return {"state": "error", "message": "知乎限制了这台服务器，登录了也读不了，过一会儿再试。"}
                     if data["state"] in ("ok", "login"):
                         return data
                     await asyncio.sleep(1)

@@ -125,6 +125,7 @@ ENGINES_USED: list[str] = []
 # 传入知乎链接，结果是
 #   {"state": "ok", "title": ..., "author": ..., "text": ..., "images": [图片地址, ...]}
 #   {"state": "login"}  这条内容要登录知乎才能看
+#   {"state": "login", "blocked": True}  知乎拒绝了这次访问，要登录后再试
 #   {"state": "error", "message": ...}
 ZHIHU_FETCHER = None
 # 服务器上的知乎浏览器（ZhihuBrowser），给 /zhihu/login 扫码登录用；Mac 菜单栏里是 None（在菜单栏的登录窗口里登录）
@@ -408,7 +409,10 @@ async def read_zhihu(link: str) -> dict:
     pending = ZHIHU_FETCHER(url)
     result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
     if result["state"] == "login":
-        raise HTTPException(401, {"code": "zhihu_login", "message": "这条知乎内容要登录才能看。"})
+        message = "这条知乎内容要登录才能看。"
+        if result.get("blocked"):
+            message = "知乎限制了这台服务器，请先扫码登录。" if ZHIHU_BROWSER else "知乎限制了这次访问，请先登录。"
+        raise HTTPException(401, {"code": "zhihu_login", "message": message})
     if result["state"] != "ok":
         raise HTTPException(400, result.get("message") or "没能读取这条知乎内容。")
     return {

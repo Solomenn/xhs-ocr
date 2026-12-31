@@ -1,5 +1,8 @@
 // 知乎读取器在页面里执行的脚本，返回一段 JSON：
 //   {"state": "login"}   页面跳到了登录页，或者弹出登录框而且页面上没有正文
+//   {"state": "login", "blocked": true}
+//                        知乎拒绝了这次访问：页面上没有文章，只有一段 {"error":{"message":"您当前请求存在异常，暂时限制本次访问……","code":40362}}，
+//                        这段话不会自己变成正文，所以不用再等
 //   {"state": "loading"} 页面还没加载出正文（例如知乎的反爬检查还在跑），过一秒再试
 //   {"state": "loading"} 正文出来了，评论还在读（见下面的 loadComments），过一秒再试
 //   {"state": "ok", "title", "author", "text", "images", "comments", "commentsTotal", "commentsError"}
@@ -98,6 +101,8 @@ async function loadComments(key) {
     author = a ? (a.content || a.innerText) : "";
   }
   if (!content) {
+    const page = document.body ? document.body.innerText.trim() : "";
+    if (page.startsWith('{"error"') && /"code":\s*40362\b/.test(page)) return JSON.stringify({ state: "login", blocked: true });
     const loginBox = document.querySelector(".signFlowModal, .SignContainer-content");
     return JSON.stringify({ state: loginBox && !isArticle ? "login" : "loading" });
   }
