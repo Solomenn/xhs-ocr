@@ -1,0 +1,24 @@
+name: 测截图识别
+on: { push: { branches: [shot-test] } }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - run: curl -LsSf https://astral.sh/uv/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: sudo apt-get install -y fonts-noto-cjk > /dev/null && uv sync -q
+      - env: { DEEPSEEK_API_KEY: "${{ secrets.DEEPSEEK_API_KEY }}" }
+        run: |
+          uv run python - <<'P'
+          import io, glob
+          from PIL import Image, ImageDraw, ImageFont
+          from xhs_ocr.ocr import read_post_texts
+          f = ImageFont.truetype(glob.glob('/usr/share/fonts/**/NotoSansCJK-Regular.ttc', recursive=True)[0], 51)
+          out = []
+          for k in range(2):
+              im = Image.new('RGB', (1290, 2796), 'white'); d = ImageDraw.Draw(im)
+              for i in range(28): d.text((60, 200 + i * 90), f'第{k+1}张第{i+1}行：梯度裁剪可以让训练更稳定', font=f, fill='#121212')
+              b = io.BytesIO(); im.save(b, 'JPEG', quality=88); out.append(b.getvalue())
+          for t in read_post_texts(out) or ['失败']: print('识别', len(t), '行数', t.count('\n') + 1, '|', t[:60].replace('\n', ' / '), '……', t[-30:])
+          P
