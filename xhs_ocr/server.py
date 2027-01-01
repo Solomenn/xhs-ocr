@@ -217,10 +217,10 @@ app = FastAPI(lifespan=lifespan)
 # 登录 cookie 保存一年，iPhone 上输一次密码，之后一年内不用再输。
 PASSWORD = os.environ.get("XHS_OCR_PASSWORD", "")
 LOGIN_COOKIE = "xhs_ocr_login"
-# 不登录也能打开的地址（/api/zhihu-page 自己检查密码）
+# 不登录也能打开的地址（/api/zhihu-page 和 /api/phone-password 自己检查密码）
 OPEN_PATHS = {
     "/login", "/icon.png", "/manifest.json", "/common.css", "/motion.css",
-    "/iphone", "/iphone.js", "/iphone-run.js", "/zhihu_extract.js", "/api/zhihu-page",
+    "/iphone", "/iphone.js", "/iphone-run.js", "/zhihu_extract.js", "/api/zhihu-page", "/api/phone-password",
 }  # fmt: skip
 
 
@@ -446,12 +446,27 @@ class PhonePageRequest(BaseModel):
     page: PhonePage
 
 
+async def check_password(password: str) -> None:
+    if PASSWORD and not hmac.compare_digest(password.encode(), PASSWORD.encode()):
+        await asyncio.sleep(1)  # 和 /login 一样，防止别人连续猜
+        raise HTTPException(401, "密码不对")
+
+
+class PhonePassword(BaseModel):
+    password: str
+
+
+@app.post("/api/phone-password")
+async def phone_password(request: PhonePassword):
+    """手机端打开页面之前，先问密码对不对：对 → 200，不对 → 401。"""
+    await check_password(request.password)
+    return {"ok": True}
+
+
 @app.post("/api/zhihu-page")
 async def zhihu_page(request: PhonePageRequest):
     """收下 iPhone 读好的一条知乎帖子。Scriptable 里没有登录 cookie，所以密码直接放在请求里，在这里检查。"""
-    if PASSWORD and not hmac.compare_digest(request.password.encode(), PASSWORD.encode()):
-        await asyncio.sleep(1)  # 和 /login 一样，防止别人连续猜
-        raise HTTPException(401, "密码不对")
+    await check_password(request.password)
     note_id, _ = zhihu_id(request.link)
     PHONE_PAGES.pop(note_id, None)
     PHONE_PAGES[note_id] = {"state": "ok"} | request.page.model_dump()

@@ -28,71 +28,77 @@ async function password() {
   return value;
 }
 
-// 在后台打开知乎链接，每 0.5 秒执行一次服务器上的 zhihu_extract.js：
+// 读知乎只用这一个窗口，登录也在这个窗口里：换一个新窗口的话，登录状态不一定跟过去
+const zhihu = new WebView();
+const NEED_LOGIN = "知乎要登录或验证一下";
+
+// 在 zhihu 这个窗口里打开链接（不显示出来），每 0.5 秒执行一次服务器上的 zhihu_extract.js：
 //   读到了正文 → 返回 { page, link }
-//   连着 3 秒都是登录页或验证页 → 返回 { login: true }
+//   连着 3 秒都是登录页或验证页 → 报错 NEED_LOGIN
 //   45 秒还没读到 → 报错，写明知乎当时显示的是什么
 async function readZhihu(link) {
   const script = await new Request(BASE + "/zhihu_extract.js").loadString();
-  const web = new WebView();
   // 网页一直加载不完时最多等 15 秒：正文往往已经有了，先去读
-  await Promise.race([web.loadURL(link), wait(15)]);
+  await Promise.race([zhihu.loadURL(link), wait(15)]);
   let asked = 0;
   for (let i = 0; i < 90; i++) {
     let page = { state: "loading" };
     try {
-      page = JSON.parse(await web.evaluateJavaScript(script));
+      page = JSON.parse(await zhihu.evaluateJavaScript(script));
     } catch (error) {
       // 知乎的页面正在自己刷新，等一下再试
     }
-    if (page.state === "ok") return { page, link: await web.evaluateJavaScript("location.href") };
+    if (page.state === "ok") return { page, link: await zhihu.evaluateJavaScript("location.href") };
     asked = page.state === "login" ? asked + 1 : 0;
-    if (asked === 6) return { login: true };
+    if (asked === 6) throw new Error(NEED_LOGIN);
     await wait(0.5);
   }
-  const seen = await web.evaluateJavaScript("location.href + ' ' + (document.body ? document.body.innerText.trim().slice(0, 80) : '')");
+  const seen = await zhihu.evaluateJavaScript("location.href + ' ' + (document.body ? document.body.innerText.trim().slice(0, 80) : '')");
   throw new Error("没读到正文，知乎显示的是：" + seen);
 }
 
-async function send(path, body) {
+// 把 body 发给服务器，返回状态码和服务器的说明
+async function post(path, body) {
   const request = new Request(BASE + path);
   request.method = "POST";
   request.headers = { "Content-Type": "application/json" };
   request.body = JSON.stringify(body);
   const result = await request.loadJSON();
-  if (request.response.statusCode !== 200) throw new Error(typeof result.detail === "string" ? result.detail : "服务器没有收下这条内容。");
+  return { code: request.response.statusCode, detail: typeof result.detail === "string" ? result.detail : "" };
 }
 
-// 在 web 里打开图文提取的页面（path 是 "/?app=1" 或 "/?app=1&link=..."），带着密码登录；返回密码对不对
+// 在 web 里打开图文提取的页面（path 是 "/?app=1" 或 "/?app=1&link=..."），带着密码登录。
+// 这里不执行脚本：苹果的网页窗口显示出来之前就执行脚本，有时会一直是白屏
 async function open(web, path, secret) {
   const request = new Request(BASE + "/login");
   request.method = "POST";
   request.headers = { "Content-Type": "application/x-www-form-urlencoded" };
   request.body = `password=${encodeURIComponent(secret)}&next=${encodeURIComponent(path)}`;
   await web.loadRequest(request);
-  return (await web.evaluateJavaScript("location.pathname")) !== "/login";
 }
 
-// 读一条知乎链接，发给服务器，再让页面显示它。知乎要登录时，在同一个窗口里打开知乎的登录页，用户登录完自动接着读
-async function handle(web, link, secret, isClosed) {
-  let result = await readZhihu(link);
-  if (result.login) {
-    await web.loadURL("https://www.zhihu.com/signin?next=%2F");
-    while (/signin|unhuman|\/login/.test(await web.evaluateJavaScript("location.href").catch(() => "signin"))) {
-      if (isClosed()) return;
-      await wait(1);
+// 读一条知乎链接并发给服务器，返回知乎最后的网址
+async function fetchZhihu(link, secret) {
+  const result = await readZhihu(link);
+  const { code, detail } = await post("/api/zhihu-page", { password: secret, link: result.link, page: result.page });
+  if (code !== 200) throw new Error(detail || "服务器没有收下这条内容。");
+  return result.link;
+}
+
+// 打开脚本时就带着知乎链接：图文提取的页面还没显示，先读完再显示
+//   读到了 → 发给服务器，返回网址
+//   知乎要登录或验证 → 把知乎那个页面显示出来，用户做完、点左上角关掉以后再读；最多显示 2 次
+//   别的原因没读到 → 报错
+async function firstZhihu(link, secret) {
+  for (let shown = 0; ; shown++) {
+    try {
+      return await fetchZhihu(link, secret);
+    } catch (error) {
+      if (error.message !== NEED_LOGIN || shown === 2) throw error;
+      await message("知乎要登录或验证一下。在下一个页面里点「登录知乎」，登录完点左上角关掉，会自动接着读。");
+      await zhihu.present(true);
     }
-    result = await readZhihu(link);
-    if (result.login) {
-      await open(web, "/?app=1", secret);
-      throw new Error("登录后知乎还是没有显示这条内容。");
-    }
-    await send("/api/zhihu-page", { password: secret, link: result.link, page: result.page });
-    await open(web, "/?app=1&link=" + encodeURIComponent(result.link), secret);
-    return;
   }
-  await send("/api/zhihu-page", { password: secret, link: result.link, page: result.page });
-  await web.evaluateJavaScript("window.phoneDone(''); 1");  // 最后写 1：phoneDone 返回 Promise，苹果的网页窗口不认这种返回值，会当成出错
 }
 
 // 一开始打开哪个页面：
@@ -110,28 +116,44 @@ function firstLink() {
 }
 
 async function main() {
-  const link = firstLink();
-  const web = new WebView();
+  let link = firstLink();
   let secret = await password();
-  while (!(await open(web, "/?app=1" + (link && "&link=" + encodeURIComponent(link)), secret))) {
+  while ((await post("/api/phone-password", { password: secret })).code === 401) {
     Keychain.remove(KEY);  // 密码不对：删掉，重新问
     await message("密码不对");
     secret = await password();
     if (!secret) return;
   }
+  if (/zhihu\.com/.test(link)) {
+    try {
+      link = await firstZhihu(link, secret);
+    } catch (error) {
+      await message(error.message);
+      link = "";
+    }
+  }
+  const web = new WebView();
+  await open(web, "/?app=1" + (link && "&link=" + encodeURIComponent(link)), secret);
   let closed = false;
   const showing = web.present(true).then(() => { closed = true; });
+  // 页面显示出来以后，用户又贴了知乎链接：在后台读，页面上的内容不换掉，读完自动显示
   while (!closed) {
+    await wait(0.5);
     // 页面正在跳转时执行不了，当作没有新链接
     const wanted = await web.evaluateJavaScript("(() => { const l = window.phoneWanted || ''; window.phoneWanted = ''; return l; })()").catch(() => "");
-    if (wanted) {
-      try {
-        await handle(web, wanted, secret, () => closed);
-      } catch (error) {
-        if (!closed) await web.evaluateJavaScript(`window.phoneDone(${JSON.stringify(error.message)}); 1`).catch(() => {});
+    if (!wanted) continue;
+    let problem = "";
+    try {
+      await fetchZhihu(wanted, secret);
+    } catch (error) {
+      problem = error.message;
+      if (problem === NEED_LOGIN) {
+        Keychain.set(LAST, "");  // 下次打开时，剪贴板里的这条链接重新算新的
+        problem = "知乎要重新登录：点左上角关掉这个窗口，复制链接再打开一次图文提取，会显示登录页。";
       }
     }
-    await wait(0.5);
+    // 最后写 1：phoneDone 返回 Promise，苹果的网页窗口不认这种返回值，会当成出错
+    if (!closed) await web.evaluateJavaScript(`window.phoneDone(${JSON.stringify(problem)}); 1`).catch(() => {});
   }
   await showing;
 }
