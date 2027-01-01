@@ -135,13 +135,21 @@ function textOf(root) {
     const a = item && (item.querySelector('.AuthorInfo meta[itemprop="name"]') || item.querySelector(".AuthorInfo-name"));
     author = a ? (a.content || a.innerText) : "";
   }
-  // 页面上没有正文，或者有正文但 innerText 是空的 → 改用页面自带数据里的正文（没有自带数据就用 textOf 读页面上的正文）
+  // innerText 读到的字够不够：和页面自带数据里的正文比（都去掉空格和换行再数字数）
+  //   够（不少于自带正文的 95%），或者没有自带数据 → 用页面上的正文
+  //   不够（一个字都没有，或者缺了代码块等没画出来的部分） → 改用自带数据里的正文
+  // 例子：iPhone 上一篇文章全文 5477 字，innerText 只读到 2407 字 → 用自带数据
   const id = (href.match(/\/(?:p|answer)\/(\d+)/) || [])[1];
   const data = dataOf(isArticle ? "articles" : "answers", id);
-  const drawn = Boolean(content && content.innerText.trim());
-  if (!drawn && data && data.content) {
-    content = new DOMParser().parseFromString(data.content, "text/html").body;
-    content.querySelectorAll("noscript").forEach((e) => e.remove());  // 里面是同一张图片的备用写法，不去掉会重复
+  const size = (t) => t.replace(/\s/g, "").length;
+  let drawn = Boolean(content && content.innerText.trim());
+  if (data && data.content) {
+    const full = new DOMParser().parseFromString(data.content, "text/html").body;
+    full.querySelectorAll("noscript").forEach((e) => e.remove());  // 里面是同一张图片的备用写法，不去掉会重复
+    if (!drawn || size(content.innerText) < size(textOf(full)) * 0.95) {
+      content = full;
+      drawn = false;
+    }
   }
   title = title || (data && (data.title || (data.question && data.question.title))) || "";
   author = author || (data && data.author && data.author.name) || "";
