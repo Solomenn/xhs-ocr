@@ -9,7 +9,7 @@
 // text 里每张图片原来所在的位置放一行标记 [[图片1]]、[[图片2]]……，数字是这张图片在 images 里的序号（从 1 开始），
 // 主界面按这个标记把图片放回原文里的位置。例子："……如下图。\n\n[[图片1]]\n\n论文的图3b\n\n……"
 // comments 是这篇回答或文章下的评论，样子见 loadComments 的注释。
-// Mac 菜单栏（xhs_ocr/menubar.py）、服务器（xhs_ocr/zhihu_browser.py）和 iPhone 上的脚本（xhs_ocr/static/iphone.js）都用这个文件，在知乎页面里执行。
+// Mac 菜单栏（xhs_ocr/menubar.py）、服务器（xhs_ocr/zhihu_browser.py）和 iPhone 上的脚本（xhs_ocr/static/iphone-run.js）都用这个文件，在知乎页面里执行。
 // 读评论：调用知乎网页自己用的评论接口（www.zhihu.com/api/v4/comment_v5/…），带着这个网页的登录 cookie。
 // key 是 "answers/回答号" 或 "articles/文章号"。返回 { list, total, error }：
 //   list  评论按知乎的"默认"排序（赞多的在前），每条是

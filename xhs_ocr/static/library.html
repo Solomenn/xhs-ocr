@@ -483,8 +483,8 @@ function openMenu(x, y, note) {
     if (onClick) div.onclick = () => { closeMenu(); onClick(); };
     ctx.append(div);
   };
-  if (note.link) item("在浏览器里打开原帖", () => (native ? tell({ action: "open-url", url: note.link }) : window.open(note.link, "_blank")));
-  if (note.link) ctx.append(document.createElement("hr"));
+  item("在浏览器里打开原帖", () => (native ? tell({ action: "open-url", url: note.link }) : window.open(note.link, "_blank")));
+  ctx.append(document.createElement("hr"));
   item(ids.length > 1 ? `把选中的 ${ids.length} 条移到` : "移到", null, "head");
   const here = new Set(ids.map((id) => notes.find((n) => n.id === id).folder || ""));
   for (const [key, name] of [["", "未分类"], ...folderNames.map((f) => [f, f])]) {
@@ -577,7 +577,7 @@ function iconButton(icon, title, onClick, flash = true) {
 // pic 是已经画好的图片，识别完重画这一块时接着用它，图片不用再加载一次
 function figure(note, i, pic = null) {
   const fig = document.createElement("figure");
-  fig.className = note.source !== "zhihu" ? "side" : "inline";
+  fig.className = note.source === "xhs" ? "side" : "inline";
   if (!pic) {
     pic = document.createElement("div");
     pic.className = "pic";
@@ -600,7 +600,7 @@ function figure(note, i, pic = null) {
   if (!text) return fig;
   const ocr = document.createElement("div");
   ocr.className = "ocr";
-  if (note.source !== "zhihu") {
+  if (note.source === "xhs") {
     // 小红书：每一行（一段）一个段落
     for (const line of text.split("\n")) {
       const p = document.createElement("p");
@@ -611,7 +611,7 @@ function figure(note, i, pic = null) {
     ocr.textContent = text;
   }
   ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
-  if (note.source !== "zhihu") {
+  if (note.source === "xhs") {
     const right = document.createElement("div");
     const label = document.createElement("div");
     label.className = "label";
@@ -642,7 +642,7 @@ function show(id) {
   note.shownTexts = dropRepeatedHeads(note.texts.map(ocrText));
   const body = [note.title, stripTags(plainText(note.desc))].filter(Boolean).join("\n\n");
   const allText = () => joinAllText(body, note.shownTexts);
-  if (native && note.link) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
+  if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
   bar.append(
     iconButton(ICON.starFilled, "取消收藏", () => unsave([note.id]), false),
     iconButton(ICON.rich, "复制全部图文（正文、图片和图上的文字，按原来的顺序）", () => copyRich(richBlocks(note, note.texts))),
@@ -651,7 +651,7 @@ function show(id) {
   );
 
   art.innerHTML = "";
-  art.className = note.source !== "zhihu" ? "wide" : "";
+  art.className = note.source === "xhs" ? "wide" : "";
   const head = document.createElement("header");
   head.className = "head";
   const h1 = document.createElement("h1");
@@ -665,7 +665,7 @@ function show(id) {
   // 正文去掉话题标签（stripTags）；去完正文还有字时，小红书的正文上面加"正文"两个字，和后面"图 N 上的文字"分开
   // （知乎正文就是主体，图上的文字收起来了，不用加）
   const desc = stripTags(note.desc);
-  if (note.source !== "zhihu" && desc.replace(/\[\[图片\d+\]\]/g, "").trim()) {
+  if (note.source === "xhs" && desc.replace(/\[\[图片\d+\]\]/g, "").trim()) {
     const label = document.createElement("div");
     label.className = "label";
     label.textContent = "正文";

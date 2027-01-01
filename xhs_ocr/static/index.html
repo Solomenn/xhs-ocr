@@ -17,6 +17,9 @@
   form input { flex: 1; }
   button.go { width: 44px; height: 42px; background: var(--accent); color: #fff; border-radius: 12px; }
   button.go:hover { filter: brightness(1.08); background: var(--accent); color: #fff; }
+  .phone { display: flex; gap: 16px; align-items: center; margin-top: 10px; }
+  .phone a { color: var(--muted); }
+  .phone a.text-button { color: #fff; background: var(--accent); border-radius: 10px; padding: 8px 16px; text-decoration: none; }
 </style>
 </head>
 <body>
@@ -40,18 +43,6 @@ form.append(button(ICON.books, "打开主界面（收藏）", () => {
   if (native) tell({ action: "open-library" });
   else location.href = "/library.html";
 }, false));
-
-// 选图片的按钮，只在浏览器里（例如 iPhone）有：在知乎 App 里截几张图，点它选中，识别图上的文字
-if (!native) {
-  const picker = document.createElement("input");
-  picker.type = "file";
-  picker.accept = "image/*";
-  picker.multiple = true;
-  picker.hidden = true;
-  picker.onchange = () => { readShots([...picker.files]); picker.value = ""; };
-  form.querySelector(".go").after(button(ICON.image, "选图片识别文字（例如截图）", () => picker.click(), false));
-  form.append(picker);
-}
 
 // window.__state：GitHub Actions 自动测试读它判断进行到哪了
 //   idle → loading（正在读取或识别） → done（全部识别完） / error（出错） / login（知乎要登录）
@@ -96,6 +87,24 @@ function showLogin(message) {
   statusEl.append(b);
 }
 
+// 知乎不让服务器读时：显示一个"用 iPhone 读取"按钮，点了打开 Scriptable App 运行"图文提取"脚本（static/iphone-run.js），由 iPhone 自己去读
+// 后面的"还没安装"跳到安装说明 /iphone
+function showPhone(message, link) {
+  window.__state = "login";
+  setStatus(message, true);
+  const run = document.createElement("a");
+  run.className = "text-button";
+  run.textContent = "用 iPhone 读取";
+  run.href = `scriptable:///run/${encodeURIComponent("图文提取")}?link=${encodeURIComponent(link)}`;
+  const install = document.createElement("a");
+  install.textContent = "还没安装";
+  install.href = "/iphone";
+  const line = document.createElement("div");
+  line.className = "phone";
+  line.append(run, install);
+  statusEl.append(line);
+}
+
 async function extract() {
   const link = input.value.trim();
   if (!link) return;
@@ -117,7 +126,7 @@ async function extract() {
     if (!res.ok) {
       const detail = note.detail || "读取失败";
       if (detail.code === "zhihu_phone") {
-        if (myRun === run) { window.__state = "login"; setStatus(detail.message, true); }
+        if (myRun === run) showPhone(detail.message, link);
         return;
       }
       if (detail.code === "zhihu_login") {
@@ -131,52 +140,7 @@ async function extract() {
     return;
   }
   if (myRun !== run) return;
-  await showNote(note, myRun, began);
-}
 
-// 把选的图片转成 JPEG 发给服务器识别（/api/shots）
-//   普通截图 → 一张还是一张
-//   很长的图（高超过宽的 3 倍，例如拼好的长图）→ 从上到下切成几张，每张高是宽的 2 倍，不然识别前会缩得太小，字看不清；
-//   相邻两张重叠一小段，免得正好从一行字中间切开
-async function readShots(files) {
-  if (!files.length) return;
-  const myRun = ++run;
-  const began = performance.now();
-  result.innerHTML = "";
-  input.value = "";
-  window.__state = "loading";
-  setStatus("正在上传图片…");
-  try {
-    const images = [];
-    for (const file of files) {
-      const img = new Image();
-      img.src = URL.createObjectURL(file);
-      await img.decode();
-      const width = Math.min(img.naturalWidth, 1300);
-      const scale = width / img.naturalWidth;
-      const height = img.naturalHeight * scale;
-      const part = height > width * 3 ? width * 2 : height;
-      const overlap = part < height ? width * 0.08 : 0;
-      for (let top = 0; top < height - overlap; top += part - overlap) {
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = Math.min(part, height - top);
-        canvas.getContext("2d").drawImage(img, 0, top / scale, img.naturalWidth, canvas.height / scale, 0, 0, width, canvas.height);
-        images.push(canvas.toDataURL("image/jpeg", 0.88).split(",")[1]);
-      }
-      URL.revokeObjectURL(img.src);
-    }
-    const res = await fetch("/api/shots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ images }) });
-    const note = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(res.status === 413 ? "图片太多了，分几次选。" : note.detail || `上传失败（HTTP ${res.status}）`);
-    if (myRun === run) await showNote(note, myRun, began);
-  } catch (e) {
-    if (myRun === run) { window.__state = "error"; setStatus(e.message, true); }
-  }
-}
-
-// 显示刚读到的帖子，等图上的文字全部识别完
-async function showNote(note, myRun, began) {
   const view = renderNote(result, note, [starButton(note)]);
   window.allText = view.allText;
   window.__readSeconds = (performance.now() - began) / 1000;  // GitHub Actions 自动测试读它：从输入链接到显示正文用了几秒

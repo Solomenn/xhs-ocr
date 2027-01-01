@@ -83,7 +83,7 @@ function button(icon, title, onClick, flash = true) {
   return b;
 }
 
-const SOURCE_NAME = { xhs: "小红书", zhihu: "知乎", shot: "截图" };
+const SOURCE_NAME = { xhs: "小红书", zhihu: "知乎" };
 
 // 知乎正文里每张图片原来的位置有一行标记 [[图片1]]、[[图片2]]……（xhs_ocr/zhihu_extract.js 放的）。
 // 显示和复制正文时去掉这些标记；主界面（library.html）按标记把图片放回原位。
