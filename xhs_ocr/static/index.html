@@ -97,8 +97,9 @@ try {
   inPhoneApp = sessionStorage.getItem("app") === "1";
 } catch { /* 存不了就只看地址 */ }
 window.phoneWanted = "";
-// 是不是 iPhone：浏览器开着"桌面版网站"时，userAgent 写的是 Macintosh，和 Mac 一样；但 Mac 没有触摸屏，maxTouchPoints 是 0，iPhone 是 5
-const onIPhone = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// 是不是手机：浏览器开着"桌面版网站"时，userAgent 写的是 Macintosh，和 Mac 一样，所以还看有没有触摸屏；下面有一条符合就算手机
+const onIPhone = /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1
+  || window.matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 500;
 let phoneLink = "";  // 正在等 iPhone 读的链接
 
 function readOnPhone(link) {

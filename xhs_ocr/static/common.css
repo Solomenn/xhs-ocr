@@ -16,6 +16,8 @@ input {
   border: 1px solid var(--line); background: var(--card); outline: none; min-width: 0;
 }
 input:focus { border-color: var(--accent); }
+/* iPhone 上输入框的字小于 16px 时，点进去页面会自动放大，右边的按钮被挤出屏幕 */
+@media (pointer: coarse) { input { font-size: 16px; } }
 button {
   border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit;
   width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none;

@@ -34,6 +34,11 @@ a:hover{border-bottom-color:var(--accent)}
   border-radius:9px;font:13.5px var(--ui);color:var(--text);outline:none;
   background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a828c' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center}
 #q:focus{border-color:#9fb4cf}
+#menu{margin-right:auto}
+#fold{display:none;position:absolute;top:22px;right:14px;padding:4px 8px}  /* 手机上列表盖住了顶栏的 ☰，所以列表里也放一个，点了收回 */
+#shade{display:none;position:fixed;inset:0;z-index:15;background:rgba(0,0,0,.18)}
+body.folded #side{display:none}  /* 宽窗口里收起列表 */
+body.folded #undo{left:50%}
 .tabs{display:flex;gap:4px;margin:6px 16px 10px;background:#eceef1;border-radius:9px;padding:3px}
 .tabs button{flex:1;border:0;background:none;padding:7px 4px;border-radius:7px;font:13px var(--ui);
   color:var(--muted);cursor:pointer}
@@ -80,7 +85,7 @@ body.selecting #selbar{display:flex}
 #main{flex:1;min-width:0}
 #bar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:4px;
   padding:12px 22px;background:linear-gradient(var(--bg) 70%,rgba(255,255,255,0))}
-#menu{display:none;margin-right:auto;border:0;background:none;font-size:22px;cursor:pointer;color:var(--text)}
+#menu,#fold{border:0;background:none;font-size:22px;cursor:pointer;color:var(--text)}
 #bar button.icon{border:0;background:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--muted);cursor:pointer}
 #bar button.icon:hover{background:#eceef1;color:var(--text)}
 #bar button.back{border:0;background:none;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--text);cursor:pointer;margin-right:auto}
@@ -151,12 +156,16 @@ figure .pic button.done{color:#7dffb3 !important}
 #ctx div.item.sub{padding-left:22px}
 #ctx hr{border:0;border-top:1px solid #e3e5e8;margin:5px 4px}
 
+/* iPhone 上输入框的字小于 16px 时，点进去页面会自动放大 */
+@media (pointer:coarse){#q,#folders input{font-size:16px}}
 @media (max-width:860px){
   #side{position:fixed;left:0;top:0;z-index:20;transform:translateX(-100%);transition:transform .25s}
   #undo{left:50%}
   body.menu #side{box-shadow:0 0 30px rgba(0,0,0,.15)}
   body.menu #side{transform:none}
-  #menu{display:block}
+  body.folded #side{display:block}
+  #fold{display:block}
+  body.menu #shade{display:block}
   article{padding:6px 20px 60px}
   figure.side{grid-template-columns:1fr;gap:10px}
   header.head h1{font-size:26px}
@@ -166,6 +175,7 @@ figure .pic button.done{color:#7dffb3 !important}
 <body>
 <aside id="side">
   <div class="brand">收藏<small>Saved from 小红书 · 知乎</small></div>
+  <button id="fold" type="button" aria-label="收回列表">☰</button>
   <input id="q" type="search" placeholder="搜索标题、正文、图片上的文字" autocomplete="off">
   <div class="tabs" id="tabs"></div>
   <ul id="folders"></ul>
@@ -173,6 +183,7 @@ figure .pic button.done{color:#7dffb3 !important}
   <ul id="toc"></ul>
   <div id="selbar"><span id="selcount"></span><select id="moveTo"></select></div>
 </aside>
+<div id="shade"></div>
 <div id="main">
   <div id="bar"><button id="menu" aria-label="目录">☰</button></div>
   <article id="art"></article>
@@ -204,8 +215,27 @@ if (!native) {
   back.classList.add("back");
   document.getElementById("menu").after(back);
 }
-// 窄窗口里目录栏收起来，点左上角 ☰ 打开；点了列表里的帖子再收起
-document.getElementById("menu").onclick = () => document.body.classList.toggle("menu");
+// 左边的列表怎么收回和打开（☰ 在顶栏左上角）：
+//   窄窗口（例如 iPhone）：列表平时收着；点 ☰ 打开，盖在文章上面
+//     点列表外面的文章、点列表右上角的 ☰、在列表上往左滑、点了列表里的一条帖子 → 收回
+//   宽窗口（例如 Mac）：列表平时开着；点 ☰ 收起，再点展开，下次打开还是上次的样子
+const narrow = window.matchMedia("(max-width:860px)");
+const closeSide = () => document.body.classList.remove("menu");
+document.getElementById("menu").onclick = () => {
+  if (narrow.matches) return document.body.classList.toggle("menu");
+  const folded = document.body.classList.toggle("folded");
+  try { localStorage.setItem("folded", folded ? "1" : ""); } catch { /* 存不了就只在这次有效 */ }
+};
+try { if (localStorage.getItem("folded")) document.body.classList.add("folded"); } catch { /* 读不到就照常开着 */ }
+document.getElementById("fold").onclick = closeSide;
+document.getElementById("shade").onclick = closeSide;
+let touchStart = null;
+const side = document.getElementById("side");
+side.addEventListener("touchstart", (e) => { touchStart = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
+side.addEventListener("touchend", (e) => {
+  const x = e.changedTouches[0].clientX - touchStart[0], y = e.changedTouches[0].clientY - touchStart[1];
+  if (narrow.matches && x < -60 && Math.abs(x) > Math.abs(y) * 2) closeSide();  // 往左滑超过 60 像素，并且不是在上下滚动
+}, { passive: true });
 
 // 搜索：标题、作者、正文、每张图片上的文字、知乎评论里，只要有一处包含输入的字，就留在列表里
 function matches(note, query) {
