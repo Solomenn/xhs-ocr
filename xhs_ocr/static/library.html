@@ -10,14 +10,15 @@
 <meta name="apple-mobile-web-app-title" content="图文提取">
 <link rel="stylesheet" href="/motion.css">
 <style>
-/* 样式照 Solomenn/nnTRANS 的 index.html：左边目录栏，右边居中的宋体正文 */
+/* 样式照 Solomenn/nnTRANS 的 index.html：左边目录栏，右边居中的正文。
+   正文的排版照知乎：电脑上照知乎网页版量出来的（黑体 15、行高 1.6、段距 45、左对齐），手机上照知乎 App（见最下面） */
 :root{
   --bg:#ffffff; --side:#f6f7f9; --text:#1f2328; --muted:#7a828c; --line:#e6e8eb;
   --accent:#2c5a8c; --en:#56606b; --enbg:#f5f7fa;
   --zh:"Songti SC","Noto Serif SC","Source Han Serif SC","STSong",serif;
   --enf:"Iowan Old Style","Palatino Linotype",Georgia,"Times New Roman",serif;
   --ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
-  --read:var(--zh); --fs:17.5px;  /* 正文的字体和字号，点顶栏的 Aa 能改（见下面的 useType） */
+  --read:var(--ui); --fs:15px;  /* 正文的字体和字号，点顶栏的 Aa 能改（见下面的 useType） */
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text)}
@@ -110,14 +111,14 @@ button.done{color:#1a9f5a !important}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 svg.filled{fill:#f5a623;stroke:#f5a623}  /* 已收藏的星星：点亮成黄色，和小窗口里一样 */
 
-article{max-width:720px;margin:0 auto;padding:10px 28px 80px}
-header.head{margin:18px 0 34px;padding-bottom:22px;border-bottom:1px solid var(--line)}
-header.head h1{font-family:var(--read);font-size:calc(var(--fs) + 13.5px);line-height:1.35;margin:0 0 8px;font-weight:600}
+article{max-width:720px;margin:0 auto;padding:10px 28px 80px;color:#191b1f}
+header.head{margin:18px 0 24px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+header.head h1{font-family:var(--read);font-size:calc(var(--fs) + 5px);line-height:1.4;margin:0 0 8px;font-weight:600}
 header.head .meta{font-family:var(--ui);font-size:13px;color:var(--muted);margin-top:12px}
 
-.b{position:relative;font-family:var(--read);font-size:var(--fs);line-height:1.95;margin:0 0 .9em;text-align:justify;white-space:pre-wrap;word-break:break-word}
+.b{position:relative;font-family:var(--read);font-size:var(--fs);line-height:1.6;margin:0 0 1.4em;text-align:left;white-space:pre-wrap;word-break:break-word}
 article.wide{max-width:900px}
-figure{margin:1.6em 0;text-align:center}
+figure{margin:0 0 1.5em;text-align:center}
 figure img{max-width:100%;border-radius:6px;display:block}
 /* 小红书：图片在左、图上的文字在右，一张一行 */
 figure.side{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:start;text-align:left;
@@ -127,7 +128,7 @@ figure.side{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap
 /* 小红书图上的文字：宋体、和正文一样大，好读；左边一条细竖线，表示这是图上的字，不是正文 */
 figure.side .ocr{margin:0;background:none;border:0;border-left:2px solid #d5dbe3;border-radius:0;padding:0 36px 0 16px;
   font-family:var(--read);font-size:calc(var(--fs) - .5px);line-height:1.9;color:#3d434b;white-space:normal}
-figure.side .ocr p{margin:0 0 .7em;text-align:justify}
+figure.side .ocr p{margin:0 0 .6em}
 figure.side .ocr button{top:-4px;right:0}
 /* 知乎：图片放在原文里的位置，图上的文字默认收起 */
 figure.inline details{text-align:left;margin-top:6px;font-family:var(--ui)}
@@ -155,7 +156,7 @@ figure .pic button.done{color:#7dffb3 !important}
 .face{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;overflow:hidden;background:#e3e6ea;color:#7a828c;font:14px -apple-system,"PingFang SC",sans-serif}
 .reply .face{width:24px;height:24px;font-size:11px}
 .face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1}
-.comments .who{font-size:calc(var(--fs) - 2.5px);font-weight:500;margin:0 0 2px;line-height:1.5}
+.comments .who{font-size:calc(var(--fs) - 1px);font-weight:500;margin:0 0 2px;line-height:1.5}
 .comments .who small{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
 .comments .who small.tag{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px}
 .comments .when{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:4px}
@@ -164,7 +165,7 @@ figure .pic button.done{color:#7dffb3 !important}
 .comments .cm.folded > .body > .reply:not(.hot){display:none}
 .comments .cm:not(.folded) > .body > .rest{display:none}
 .comments button.rest{display:block;width:auto;height:auto;margin:12px 0 2px;padding:6px 14px;border:0;border-radius:16px;background:rgba(127,135,145,.12);color:var(--muted);font:13px -apple-system,"PingFang SC",sans-serif;cursor:pointer}
-.comments .txt{font-family:var(--read);font-size:calc(var(--fs) - 1.5px);line-height:1.8;white-space:pre-wrap;word-break:break-word}
+.comments .txt{font-family:var(--read);font-size:var(--fs);line-height:1.66;white-space:pre-wrap;word-break:break-word}
 /* 知乎作者：头像、名字，下面一行小字 */
 .author{display:flex;align-items:center;gap:10px;font-family:var(--ui);margin-top:14px;font-weight:500;font-size:15px}
 .author .face{width:36px;height:36px;flex:none}
@@ -179,7 +180,7 @@ figure .pic button.done{color:#7dffb3 !important}
 #undo button{flex:none;border:0;background:rgba(255,255,255,.14);color:#fff;font:13px var(--ui);padding:4px 12px;border-radius:7px;cursor:pointer}
 #undo button:hover{background:rgba(255,255,255,.26)}
 /* 知乎正文里的小标题 */
-.b.h{font-weight:600;font-size:calc(var(--fs) + 2px);line-height:1.5;margin:1.6em 0 .7em;text-align:left}
+.b.h{font-weight:600;font-size:calc(var(--fs) + 2px);line-height:1.5;margin:1.6em 0 .7em}
 .bold{font-weight:600}
 /* 高亮：荧光笔划过的样子；和选中文字时出现的"高亮"按钮 */
 .mark{background:linear-gradient(transparent 8%,#ffe98a 8%,#ffe98a 92%,transparent 92%);-webkit-box-decoration-break:clone;box-decoration-break:clone;cursor:pointer}
@@ -230,20 +231,21 @@ figure .pic button.done{color:#7dffb3 !important}
   body.folded #side{display:block}
   #fold{display:block}
   body.menu #shade{display:block}
-  /* 手机上的正文照知乎 App 量出来的排版：字 17、行高 1.58（行距约 27）、两段之间空一行（段距约 53）、左对齐、左右各留 16 */
-  :root{--read:var(--ui);--fs:17px}
   #bar{padding:8px 10px;background:var(--bg);border-bottom:1px solid var(--line);transition:transform .2s,opacity .2s,visibility .2s}
   #bar.away{transform:translateY(-100%);opacity:0;visibility:hidden}  /* 往下滑时收起，见 hideBar */
-  article{padding:4px 16px 60px;color:#191b1f}
+  article{padding:4px 16px 60px}
   /* 网页自带的宋体、楷体只有一种粗细，iPhone 自己加粗时有的字粗有的字不粗，所以统一用描边加粗 */
   html.webfont :is(h1,.b.h,.bold){font-synthesis:none;-webkit-text-stroke:.03em currentColor}
   html.webfont .b.h .bold{-webkit-text-stroke:inherit}
   header.head{margin:14px 0 20px;padding-bottom:16px}
-  .b{line-height:1.58;margin-bottom:1.55em;text-align:left}
-  figure{margin:0 0 1.5em}
-  figure.side .ocr{line-height:1.6;padding-right:30px;color:#191b1f}
-  figure.side .ocr p{text-align:left;margin-bottom:.6em}
-  .comments .txt{font-size:calc(var(--fs) - 2px);line-height:1.66}
+  figure.side .ocr{padding-right:30px}
+}
+/* 手机上的正文照知乎 App 量出来的排版：字 17、行高 1.58（行距约 27）、两段之间空一行（段距约 53）、左对齐、左右各留 16 */
+@media (max-width:860px) and (pointer:coarse){
+  :root{--fs:17px}
+  .b{line-height:1.58;margin-bottom:1.55em}
+  .comments .txt{font-size:calc(var(--fs) - 2px)}
+  .comments .who{font-size:calc(var(--fs) - 2.5px)}
   header.head h1{font-size:calc(var(--fs) + 4px)}
 }
 </style>
@@ -940,6 +942,25 @@ function show(id) {
   art.querySelectorAll(".comments .txt").forEach((e, i) => block(e, `c${i}`, e.textContent));
   drawMarks();
   window.scrollTo(0, 0);
+  fillFaces(note);
+}
+
+// 以前收藏的知乎帖子没有存头像、加粗和小标题：在 Mac 上打开它时，后台重新读一次知乎补上，补好就换到页面上，停在原来的位置。
+// 每条帖子每次打开主界面只试一次；手机上不读，Mac 补好以后同步过去
+const filled = new Set();
+async function fillFaces(note) {
+  if (note.source !== "zhihu" || note.avatar || filled.has(note.id)) return;
+  filled.add(note.id);
+  let more;
+  try { more = await send("POST", `/api/zhihu-fill/${note.id}`, {}); } catch { return; }  // 没读到（例如没联网）→ 照原来的显示
+  if (!more.avatar) return;
+  const now = notes.find((n) => n.id === note.id);  // 等的时候列表可能重新读过
+  if (!now) return;
+  Object.assign(now, more);
+  if (current !== note.id || !getSelection().isCollapsed) return;
+  const y = scrollY;
+  show(note.id);
+  window.scrollTo(0, y);
 }
 
 // ---------- 加粗、小标题、高亮（荧光笔） ----------
@@ -965,23 +986,6 @@ function paint(el) {
     if (mark) { span.classList.add("mark"); span.dataset.id = mark[2]; }
     return span;
   }));
-}
-// 正文的一段 line 里哪些字加粗、是不是小标题。styles 是还没用到的小标题和加粗，按文章里的先后排，用掉的从里面拿走
-function stylesOf(line, styles) {
-  const bold = [];
-  let from = 0;
-  while (styles.length) {
-    // 往后看 5 项：有一项在页面上找不到（例如里面是公式）时，不耽误后面的
-    const n = styles.slice(0, 5).findIndex((s) => (s.h ? line === s.text : line.indexOf(s.text, from) >= 0));
-    if (n < 0) break;
-    const s = styles[n];
-    styles.splice(0, n + 1);
-    if (s.h) return { h: true, bold };
-    const at = line.indexOf(s.text, from);
-    from = at + s.text.length;
-    bold.push([at, from]);
-  }
-  return { h: false, bold };
 }
 // 把这条帖子的高亮画到页面上。高亮记的那一段对不上那几个字了（例如图片重新识别过）→ 在别的段里找同样的字；找不到 → 不画，记录留着
 function drawMarks() {
@@ -1138,7 +1142,7 @@ function setType(change) {
 function drawType() {
   loadFonts();
   const size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs"));
-  const font = typeface.font || (narrow.matches ? "hei" : "song");
+  const font = typeface.font || "hei";
   typeBox.innerHTML = "<div></div><div></div>";
   const add = (row, text, title, onClick) => {
     const b = document.createElement("button");

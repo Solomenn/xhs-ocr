@@ -241,6 +241,23 @@ function commentsText(note) {
   return parts.join("\n\n");
 }
 
+// 正文的一段 line 里哪些字加粗、是不是小标题。styles 是还没用到的小标题和加粗，按文章里的先后排，用掉的从里面拿走
+function stylesOf(line, styles) {
+  const bold = [];
+  let from = 0;
+  while (styles.length) {
+    // 往后看 5 项：有一项在页面上找不到（例如里面是公式）时，不耽误后面的
+    const n = styles.slice(0, 5).findIndex((s) => (s.h ? line === s.text : line.indexOf(s.text, from) >= 0));
+    if (n < 0) break;
+    const s = styles[n];
+    styles.splice(0, n + 1);
+    if (s.h) return { h: true, bold };
+    const at = line.indexOf(s.text, from);
+    from = at + s.text.length;
+    bold.push([at, from]);
+  }
+  return { h: false, bold };
+}
 // 一个圆头像。没有网址（以前收藏的）或者图片打不开 → 灰底写名字的第一个字
 function avatar(name, url) {
   const face = document.createElement("span");
@@ -390,9 +407,32 @@ function renderNote(root, note, tools = []) {
   const meta = document.createElement("div");
   meta.className = "muted small";
   meta.textContent = [SOURCE_NAME[note.source], note.author, note.saved_at && "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
+  if (note.source === "zhihu" && note.author) {
+    meta.className = "author";
+    meta.replaceChildren(avatar(note.author, note.avatar), note.author);
+  }
   const desc = document.createElement("div");
   desc.className = "text";
-  desc.textContent = stripTags(plainText(note.desc));
+  if (note.source === "zhihu") {
+    // 知乎：每一行是一段，小标题和加粗照原文
+    const styles = [...(note.styles || [])];
+    for (const line of stripTags(plainText(note.desc)).split("\n").map((l) => l.trim()).filter(Boolean)) {
+      const p = document.createElement("p");
+      const look = stylesOf(line, styles);
+      if (look.h) p.className = "h";
+      let from = 0;
+      for (const [start, end] of look.bold) {
+        const b = document.createElement("b");
+        b.textContent = line.slice(start, end);
+        p.append(line.slice(from, start), b);
+        from = end;
+      }
+      p.append(line.slice(from));
+      desc.append(p);
+    }
+  } else {
+    desc.textContent = stripTags(plainText(note.desc));
+  }
   card.append(toolbar, h1, meta, desc);
   root.append(card);
 

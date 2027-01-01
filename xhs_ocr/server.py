@@ -384,7 +384,7 @@ def fill_saved(note_id: str, data: dict) -> None:
     if record is None:
         return
     before = json.dumps(record)
-    if not record.get("styles") and record["desc"] == data["desc"]:
+    if not record.get("styles"):
         record["styles"] = data["styles"]
     record["avatar"] = record.get("avatar") or data["avatar"]
     everyone = lambda comments: [p for c in comments for p in (c, *c["replies"])]
@@ -393,6 +393,19 @@ def fill_saved(note_id: str, data: dict) -> None:
         c["avatar"] = c.get("avatar") or faces.get(c["author"], "")
     if json.dumps(record) != before:
         write_record(note_id, record)
+
+
+@app.post("/api/zhihu-fill/{note_id}")
+async def zhihu_fill(note_id: str):
+    """以前收藏的一条知乎帖子没有头像 → 重新读一次知乎，补进收藏里（见 fill_saved），返回补好的几项。
+    在 Mac 上打开这条收藏时，主界面调用。已经有头像、或者在服务器上（知乎会拒绝服务器） → 不读，返回空的
+    """
+    record = saved_record(note_id)
+    if record is None or record.get("source") != "zhihu" or record.get("avatar") or ZHIHU_BROWSER or not ZHIHU_FETCHER:
+        return {}
+    fill_saved(note_id, await read_zhihu(record["link"]))
+    record = saved_record(note_id) or {}
+    return {k: record[k] for k in ("avatar", "styles", "comments") if k in record}
 
 
 async def read_xhs(link: str) -> dict:
@@ -1051,8 +1064,8 @@ async def move_to_folder(request: MoveRequest):
 
 # ---------- 设置 ----------
 # 存在 SETTINGS_FILE 里，不同步，Mac 和 iPhone 各用各的：
-#   font       主界面正文的字体："hei" 黑体、"song" 宋体、"kai" 楷体；空字符串 → 手机黑体，电脑宋体（默认）
-#   size       主界面正文的字号（像素）；0 → 手机 17，电脑 17.5（默认）
+#   font       主界面正文的字体："hei" 黑体、"song" 宋体、"kai" 楷体；空字符串 → 黑体（默认）
+#   size       主界面正文的字号（像素）；0 → 手机 17，电脑 15（默认）
 #   auto_save  读取一条帖子以后要不要自动收藏
 #              True  → 自动收藏，放进"未分类"
 #              False → 不收藏，点星星才收藏（默认）

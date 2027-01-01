@@ -33,6 +33,13 @@ svg.filled { fill: var(--star); stroke: var(--star); }
 .card > .tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; }
 h1 { font-size: 18px; line-height: 1.4; margin: 0 160px 4px 0; }
 .text { white-space: pre-wrap; word-break: break-word; user-select: text; margin-top: 8px; }
+/* 知乎正文：一段一段分开，排版照知乎网页版 */
+.text p { line-height: 1.6; margin: 0 0 1.4em; }
+.text p:last-child { margin-bottom: 0; }
+.text p.h { font-size: 17px; font-weight: 600; margin: 1.6em 0 .7em; }
+.text b { font-weight: 600; }
+.author { display: flex; align-items: center; gap: 8px; font-weight: 500; margin: 8px 0 14px; }
+.author .face { width: 28px; height: 28px; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .row { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
