@@ -1,0 +1,6 @@
+total 94272
+drwxr-xr-x   4 runner  staff       128 Jan  1 10:25 图文提取
+drwxr-xr-x   5 runner  staff       160 Jan  1 10:25 .
+drwxr-xr-x  23 runner  staff       736 Jan  1 10:25 ..
+drwxr-xr-x   3 runner  staff        96 Jan  1 10:25 图文提取.app
+-rw-r--r--   1 runner  staff  47292293 Jan  1 10:25 图文提取.zip
