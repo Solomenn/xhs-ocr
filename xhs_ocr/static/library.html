@@ -166,6 +166,7 @@ figure .pic button.done{color:#7dffb3 !important}
 #undo button:hover{background:rgba(255,255,255,.26)}
 /* 知乎正文里的小标题 */
 .b.h{font-weight:600;font-size:calc(var(--fs) + 2px);line-height:1.5;margin:1.6em 0 .7em;text-align:left}
+.bold{font-weight:600}
 /* 划线，和选中文字时出现的"划线"按钮 */
 .mark{text-decoration:underline;text-decoration-color:#e0922f;text-decoration-thickness:2px;text-underline-offset:.28em;text-decoration-skip-ink:none;cursor:pointer}
 #pill{position:fixed;z-index:25;display:none;border:0;background:#1f2328;color:#fff;font:14px var(--ui);padding:9px 18px;border-radius:20px;box-shadow:0 4px 18px rgba(0,0,0,.22);cursor:pointer;
@@ -219,6 +220,9 @@ figure .pic button.done{color:#7dffb3 !important}
   :root{--read:var(--ui);--fs:17px}
   #bar{padding:8px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
   article{padding:4px 16px 60px;color:#191b1f}
+  /* 网页自带的宋体、楷体只有一种粗细，iPhone 自己加粗时有的字粗有的字不粗，所以统一用描边加粗 */
+  html.webfont :is(h1,.b.h,.bold){font-synthesis:none;-webkit-text-stroke:.03em currentColor}
+  html.webfont .b.h .bold{-webkit-text-stroke:inherit}
   header.head{margin:14px 0 20px;padding-bottom:16px}
   .b{line-height:1.58;margin-bottom:1.55em;text-align:left}
   figure{margin:0 0 1.5em}
@@ -925,8 +929,8 @@ function paint(el) {
     if (!mark && !bold) return document.createTextNode(text);
     const span = document.createElement("span");
     span.textContent = text;
-    if (bold) span.style.fontWeight = 600;
-    if (mark) { span.className = "mark"; span.dataset.id = mark[2]; }
+    if (bold) span.className = "bold";
+    if (mark) { span.classList.add("mark"); span.dataset.id = mark[2]; }
     return span;
   }));
 }
@@ -1083,7 +1087,9 @@ function loadFonts() {
   document.head.append(link);
 }
 function useType() {
-  if (typeface.font === "song" || typeface.font === "kai") loadFonts();
+  const web = typeface.font === "song" || typeface.font === "kai";
+  if (web) loadFonts();
+  document.documentElement.classList.toggle("webfont", web);
   const style = document.documentElement.style;
   typeface.font in FONTS ? style.setProperty("--read", FONTS[typeface.font][1]) : style.removeProperty("--read");
   typeface.size ? style.setProperty("--fs", typeface.size + "px") : style.removeProperty("--fs");
