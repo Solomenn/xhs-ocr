@@ -76,7 +76,7 @@ sudo systemctl restart xhs-ocr
    5. 添加动作"打开 URL"，URL 选上一步的"文本"。
    6. 把快捷指令命名为"图文提取"。
    7. 在小红书 App 里点"分享"→"更多"→"图文提取"。
-3. 读知乎：知乎会拒绝服务器，所以由 iPhone 自己打开知乎帖子，读出正文和图片地址，再交给服务器识别图上的文字。用 Safari 打开 https://xhs.example.com/iphone ，照页面上的步骤装一次（用免费的 Scriptable App）。以后在知乎 App 里点"分享"→"更多"→"Run Script"→"图文提取"，也不用开着 Mac。知乎第一次可能会让你登录一次。小红书也能这样分享。
+3. 手机端：页面和电脑端一样，收藏也是同一份，知乎帖子由 iPhone 自己在后台读（知乎会拒绝服务器），小红书仍由服务器读，贴进链接就自动分开处理。用 Safari 打开 https://xhs.example.com/iphone ，照页面上的步骤装一次（用免费的 Scriptable App），以后点 Scriptable 里的"图文提取"打开。从 Safari 或主屏幕图标打开的页面里贴知乎链接，会自动跳到手机端。知乎要登录时会显示登录页，登录后自动接着读。
 
 ### 5. Mac 和 iPhone 同步收藏
 

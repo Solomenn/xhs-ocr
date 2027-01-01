@@ -423,9 +423,10 @@ async def read_xhs(link: str) -> dict:
 
 # iPhone 读好的知乎帖子，只存最近 KEEP_NOTES 条：PHONE_PAGES[帖子 ID] = zhihu_extract.js 在 iPhone 上返回的内容
 # 知乎会拒绝服务器，不拒绝 iPhone，所以由 iPhone 上的 Scriptable App 打开知乎页面、读出正文，再交给服务器：
-#   1. 在知乎 App 里点"分享"→"图文提取"，Scriptable 运行 static/iphone-run.js，打开这个链接，执行 zhihu_extract.js
-#   2. iphone-run.js 把读到的内容发到 POST /api/zhihu-page，存进 PHONE_PAGES
-#   3. iphone-run.js 打开 /?link=这个链接，页面照常调用 /api/note；read_zhihu 看到 PHONE_PAGES 里有这条，就用它，不再自己打开知乎
+#   1. iPhone 上打开手机端：Scriptable 运行 static/iphone-run.js，它打开的页面和电脑端一样
+#   2. 页面里贴了知乎链接，/api/note 返回 zhihu_phone，页面把链接交给 iphone-run.js
+#   3. iphone-run.js 在后台打开这个链接，执行 zhihu_extract.js，把读到的内容发到 POST /api/zhihu-page，存进 PHONE_PAGES
+#   4. 页面再调用一次 /api/note，read_zhihu 看到 PHONE_PAGES 里有这条，就用它
 PHONE_PAGES: dict[str, dict] = {}
 
 
@@ -476,13 +477,13 @@ async def read_zhihu(link: str) -> dict:
     note_id, url = zhihu_id(link)
     result = PHONE_PAGES.get(note_id)
     if result is None:
+        if ZHIHU_BROWSER:  # 服务器上：不用试，知乎会拒绝，直接让页面交给 iPhone 读
+            raise HTTPException(401, {"code": "zhihu_phone", "message": "知乎要用 iPhone 来读。"})
         if ZHIHU_FETCHER is None:
             raise HTTPException(400, "没有设置读知乎用的浏览器，读不了知乎链接。")
         pending = ZHIHU_FETCHER(url)
         result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
     if result["state"] == "login":
-        if result.get("blocked") and ZHIHU_BROWSER:
-            raise HTTPException(401, {"code": "zhihu_phone", "message": "知乎不让服务器读，要用 iPhone 来读。"})
         message = "知乎限制了这次访问，请先登录。" if result.get("blocked") else "这条知乎内容要登录才能看。"
         raise HTTPException(401, {"code": "zhihu_login", "message": message})
     if result["state"] != "ok":

@@ -17,9 +17,7 @@
   form input { flex: 1; }
   button.go { width: 44px; height: 42px; background: var(--accent); color: #fff; border-radius: 12px; }
   button.go:hover { filter: brightness(1.08); background: var(--accent); color: #fff; }
-  .phone { display: flex; gap: 16px; align-items: center; margin-top: 10px; }
-  .phone a { color: var(--muted); }
-  .phone a.text-button { color: #fff; background: var(--accent); border-radius: 10px; padding: 8px 16px; text-decoration: none; }
+  .status a { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -87,23 +85,43 @@ function showLogin(message) {
   statusEl.append(b);
 }
 
-// 知乎不让服务器读时：显示一个"用 iPhone 读取"按钮，点了打开 Scriptable App 运行"图文提取"脚本（static/iphone-run.js），由 iPhone 自己去读
-// 后面的"还没安装"跳到安装说明 /iphone
-function showPhone(message, link) {
+// 知乎帖子要由 iPhone 来读（服务器会被知乎拒绝），分三种情况：
+//   这个页面开在 Scriptable 的窗口里（手机端，地址带着 app=1 打开） → 把链接交给 static/iphone-run.js，它在后台读完，调用 phoneDone，这里自动显示
+//   这个页面开在 iPhone 的 Safari 或主屏幕图标里 → 自动跳到 Scriptable，由它打开手机端并读这条链接
+//   在电脑的浏览器里 → 只写明原因
+// inPhoneApp 存在 sessionStorage 里：去收藏页再回来，仍然知道自己在 Scriptable 的窗口里
+const params = new URLSearchParams(location.search);
+let inPhoneApp = params.has("app");
+try {
+  if (inPhoneApp) sessionStorage.setItem("app", "1");
+  inPhoneApp = sessionStorage.getItem("app") === "1";
+} catch { /* 存不了就只看地址 */ }
+window.phoneWanted = "";
+let phoneLink = "";  // 正在等 iPhone 读的链接
+
+function readOnPhone(link) {
+  phoneLink = link;
+  if (inPhoneApp) {
+    window.phoneWanted = (link.match(/https?:\/\/[^\s，。】]+/) || [link])[0];
+    setStatus("正在读取知乎…");
+    return;
+  }
   window.__state = "login";
-  setStatus(message, true);
-  const run = document.createElement("a");
-  run.className = "text-button";
-  run.textContent = "用 iPhone 读取";
-  run.href = `scriptable:///run/${encodeURIComponent("图文提取")}?link=${encodeURIComponent(link)}`;
+  if (!/iPhone/.test(navigator.userAgent)) return setStatus("知乎不让服务器读，请用 Mac 应用或 iPhone 读这条。", true);
+  setStatus("正在打开手机端…");
   const install = document.createElement("a");
-  install.textContent = "还没安装";
+  install.textContent = "没有打开？先装一次手机端";
   install.href = "/iphone";
-  const line = document.createElement("div");
-  line.className = "phone";
-  line.append(run, install);
-  statusEl.append(line);
+  statusEl.append(document.createElement("br"), install);
+  location.href = `scriptable:///run/${encodeURIComponent("图文提取")}?link=${encodeURIComponent(link)}`;
 }
+// iphone-run.js 读完以后调用：problem 是空字符串 → 服务器已经收下，重新提取就能显示；不是空的 → 显示原因
+window.phoneDone = (problem) => {
+  if (input.value.trim() !== phoneLink) return;  // 等的时候用户又贴了别的链接：不打断它
+  if (!problem) return extract();
+  window.__state = "error";
+  setStatus(problem, true);
+};
 
 async function extract() {
   const link = input.value.trim();
@@ -126,7 +144,7 @@ async function extract() {
     if (!res.ok) {
       const detail = note.detail || "读取失败";
       if (detail.code === "zhihu_phone") {
-        if (myRun === run) showPhone(detail.message, link);
+        if (myRun === run) readOnPhone(link);
         return;
       }
       if (detail.code === "zhihu_login") {
@@ -170,9 +188,9 @@ input.addEventListener("paste", (e) => {
 // 小窗口打开时，如果剪贴板里是一条新的小红书或知乎链接，xhs_ocr/menubar.py 调用这个函数
 window.fromClipboard = (text) => { input.value = text; extract(); };
 // 地址里带着链接时（例如 iPhone 快捷指令打开的 /?link=https%3A%2F%2Fxhslink.com%2F...）→ 填进输入框并开始提取
-const linkParam = new URLSearchParams(location.search).get("link");
+const linkParam = params.get("link");
+if (location.search) history.replaceState(null, "", "/");  // 去掉地址里的链接，刷新页面时不会再提取一次
 if (linkParam) {
-  history.replaceState(null, "", "/");  // 去掉地址里的链接，刷新页面时不会再提取一次
   input.value = linkParam;
   extract();
 }
