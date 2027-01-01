@@ -24,7 +24,16 @@ async function loadComments(key) {
   const deadline = Date.now() + 20000;
   const result = { list: [], total: 0, error: "" };
   const get = async (url) => {
-    const response = await fetch(url.replace(/^http:/, "https:"), { credentials: "include" });
+    // 没连上（网页显示 "Load failed"）→ 隔 1 秒再试，最多试 3 次
+    let response;
+    for (let n = 1; !response; n++) {
+      try {
+        response = await fetch(url.replace(/^http:/, "https:"), { credentials: "include" });
+      } catch (error) {
+        if (n === 3) throw new Error("没连上知乎的评论");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
     // 没登录知乎时评论接口返回 403
     if (response.status === 403) throw new Error("知乎要登录才能看评论");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -79,14 +88,30 @@ async function loadComments(key) {
   return result;
 }
 
-// 作者名的备用来源：手机版页面（iPhone 上打开的）没有桌面版那些作者标签，作者写在页面自带的数据 <script id="js-initialData"> 里
-//   kind 是 "answers" 或 "articles"，id 是回答号或文章号；没有这份数据 → 空字符串
-function authorFromData(kind, id) {
+// 页面自带的数据 <script id="js-initialData"> 里这篇回答或文章的全部内容（作者、标题、正文的网页代码）；没有 → null
+//   kind 是 "answers" 或 "articles"，id 是回答号或文章号
+function dataOf(kind, id) {
   try {
-    return JSON.parse(document.getElementById("js-initialData").textContent).initialState.entities[kind][id].author.name || "";
+    return JSON.parse(document.getElementById("js-initialData").textContent).initialState.entities[kind][id] || null;
   } catch {
-    return "";
+    return null;
   }
+}
+
+// 把一段正文的网页内容转成文字：一段一行，段落之间空一行；公式写成 $公式$
+// 什么时候用：innerText 读不到字时。innerText 只认画在屏幕上的字，iPhone 的 Scriptable 在看不见的地方打开网页，innerText 可能是空的
+function textOf(root) {
+  const blocks = /^(P|DIV|FIGURE|FIGCAPTION|UL|OL|LI|BLOCKQUOTE|PRE|H[1-6]|HR|TABLE|TR|SECTION)$/;
+  const walk = (node, inPre) => {
+    if (node.nodeType === 3) return inPre ? node.data : node.data.replace(/\s+/g, " ");
+    if (node.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(node.tagName)) return "";
+    if (node.tagName === "BR") return "\n";
+    const tex = node.getAttribute("data-tex") || (/equation/.test(node.getAttribute("src") || "") && node.getAttribute("alt"));
+    if (tex) return `$${tex.trim()}$`;
+    const inside = [...node.childNodes].map((child) => walk(child, inPre || node.tagName === "PRE")).join("");
+    return blocks.test(node.tagName) ? `\n\n${inside}\n\n` : inside;
+  };
+  return walk(root, false).replace(/[ \t]*\n[ \t]*/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 (() => {
@@ -110,16 +135,24 @@ function authorFromData(kind, id) {
     const a = item && (item.querySelector('.AuthorInfo meta[itemprop="name"]') || item.querySelector(".AuthorInfo-name"));
     author = a ? (a.content || a.innerText) : "";
   }
-  if (!content) {
+  // 页面上没有正文，或者有正文但 innerText 是空的 → 改用页面自带数据里的正文（没有自带数据就用 textOf 读页面上的正文）
+  const id = (href.match(/\/(?:p|answer)\/(\d+)/) || [])[1];
+  const data = dataOf(isArticle ? "articles" : "answers", id);
+  const drawn = Boolean(content && content.innerText.trim());
+  if (!drawn && data && data.content) {
+    content = new DOMParser().parseFromString(data.content, "text/html").body;
+    content.querySelectorAll("noscript").forEach((e) => e.remove());  // 里面是同一张图片的备用写法，不去掉会重复
+  }
+  title = title || (data && (data.title || (data.question && data.question.title))) || "";
+  author = author || (data && data.author && data.author.name) || "";
+  if (!content || !(drawn || textOf(content) || content.querySelector("img"))) {
     const page = document.body ? document.body.innerText.trim() : "";
     if (page.startsWith('{"error"') && /"code":\s*40362\b/.test(page)) return JSON.stringify({ state: "login", blocked: true });
     const loginBox = document.querySelector(".signFlowModal, .SignContainer-content");
     return JSON.stringify({ state: loginBox && !isArticle ? "login" : "loading" });
   }
-  author = author || authorFromData(isArticle ? "articles" : "answers", (href.match(/\/(?:p|answer)\/(\d+)/) || [])[1]);
   // 正文出来以后开始读评论（只开始一次，结果放在 window.__xhsComments）；评论读完以前都返回 loading
   if (!window.__xhsComments) {
-    const id = isArticle ? (href.match(/\/p\/(\d+)/) || [])[1] : (href.match(/\/answer\/(\d+)/) || [])[1];
     window.__xhsComments = { done: false };
     loadComments(`${isArticle ? "articles" : "answers"}/${id}`).then((r) => { window.__xhsComments = { done: true, ...r }; });
   }
@@ -139,7 +172,7 @@ function authorFromData(kind, id) {
     place.parentNode.insertBefore(marker, place);
     markers.push(marker);
   }
-  const text = content.innerText.trim();
+  const text = drawn ? content.innerText.trim() : textOf(content);
   markers.forEach((m) => m.remove());
   return JSON.stringify({ state: "ok", title: title || "", author: author || "", text, images, comments, commentsTotal, commentsError });
 })()
