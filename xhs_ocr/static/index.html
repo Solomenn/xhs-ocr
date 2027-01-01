@@ -87,7 +87,7 @@ function showLogin(message) {
 
 // 知乎帖子要由 iPhone 来读（服务器会被知乎拒绝），分三种情况：
 //   这个页面开在 Scriptable 的窗口里（手机端，地址带着 app=1 打开） → 把链接交给 static/iphone-run.js，它在后台读完，调用 phoneDone，这里自动显示
-//   这个页面开在 iPhone 的 Safari 或主屏幕图标里 → 自动跳到 Scriptable，由它打开手机端并读这条链接
+//   这个页面开在 iPhone 的浏览器（Safari、Edge……）或主屏幕图标里 → 自动跳到 Scriptable，由它打开手机端并读这条链接
 //   在电脑的浏览器里 → 只写明原因
 // inPhoneApp 存在 sessionStorage 里：去收藏页再回来，仍然知道自己在 Scriptable 的窗口里
 const params = new URLSearchParams(location.search);
@@ -97,6 +97,8 @@ try {
   inPhoneApp = sessionStorage.getItem("app") === "1";
 } catch { /* 存不了就只看地址 */ }
 window.phoneWanted = "";
+// 是不是 iPhone：浏览器开着"桌面版网站"时，userAgent 写的是 Macintosh，和 Mac 一样；但 Mac 没有触摸屏，maxTouchPoints 是 0，iPhone 是 5
+const onIPhone = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let phoneLink = "";  // 正在等 iPhone 读的链接
 
 function readOnPhone(link) {
@@ -107,13 +109,17 @@ function readOnPhone(link) {
     return;
   }
   window.__state = "login";
-  if (!/iPhone/.test(navigator.userAgent)) return setStatus("知乎不让服务器读，请用 Mac 应用或 iPhone 读这条。", true);
+  if (!onIPhone) return setStatus("知乎不让服务器读，请用 Mac 应用或 iPhone 读这条。", true);
   setStatus("正在打开手机端…");
-  const install = document.createElement("a");
-  install.textContent = "没有打开？先装一次手机端";
-  install.href = "/iphone";
-  statusEl.append(document.createElement("br"), install);
-  location.href = `scriptable:///run/${encodeURIComponent("图文提取")}?link=${encodeURIComponent(link)}`;
+  const url = `scriptable:///run/${encodeURIComponent("图文提取")}?link=${encodeURIComponent(link)}`;
+  // 有的浏览器不让网页自己跳到别的 App，要用户点一下才行，所以下面也放一个链接
+  for (const [text, href] of [["没有自动打开？点这里", url], ["还没装过手机端", "/iphone"]]) {
+    const a = document.createElement("a");
+    a.textContent = text;
+    a.href = href;
+    statusEl.append(document.createElement("br"), a);
+  }
+  location.href = url;
 }
 // iphone-run.js 读完以后调用：problem 是空字符串 → 服务器已经收下，重新提取就能显示；不是空的 → 显示原因
 window.phoneDone = (problem) => {
