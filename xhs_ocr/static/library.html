@@ -232,7 +232,8 @@ figure .pic button.done{color:#7dffb3 !important}
   body.menu #shade{display:block}
   /* 手机上的正文照知乎 App 量出来的排版：字 17、行高 1.58（行距约 27）、两段之间空一行（段距约 53）、左对齐、左右各留 16 */
   :root{--read:var(--ui);--fs:17px}
-  #bar{padding:8px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+  #bar{padding:8px 10px;background:var(--bg);border-bottom:1px solid var(--line);transition:transform .2s,opacity .2s,visibility .2s}
+  #bar.away{transform:translateY(-100%);opacity:0;visibility:hidden}  /* 往下滑时收起，见 hideBar */
   article{padding:4px 16px 60px;color:#191b1f}
   /* 网页自带的宋体、楷体只有一种粗细，iPhone 自己加粗时有的字粗有的字不粗，所以统一用描边加粗 */
   html.webfont :is(h1,.b.h,.bold){font-synthesis:none;-webkit-text-stroke:.03em currentColor}
@@ -306,6 +307,18 @@ document.getElementById("menu").onclick = () => {
 try { if (localStorage.getItem("folded")) document.body.classList.add("folded"); } catch { /* 读不到就照常开着 */ }
 document.getElementById("fold").onclick = closeSide;
 document.getElementById("shade").onclick = closeSide;
+// 手机上顶栏什么时候显示：往下滑 → 收起；往上滑、或者回到最顶上 → 出现。电脑上一直显示
+let lastY = 0;
+function hideBar() {
+  // 滑到头时 iPhone 会弹一下，位置会超出文章的开头和结尾，这一段不算
+  const y = Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
+  if (y > 50 && Math.abs(y - lastY) < 6) return;  // 手指轻微抖动不算
+  const away = narrow.matches && y > 50 && y > lastY;
+  bar.classList.toggle("away", away);
+  if (away) closeType();
+  lastY = y;
+}
+window.addEventListener("scroll", hideBar, { passive: true });
 let touchStart = null;
 const side = document.getElementById("side");
 side.addEventListener("touchstart", (e) => { touchStart = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
