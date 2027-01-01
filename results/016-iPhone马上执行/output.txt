@@ -1,0 +1,29 @@
+/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/tmp.0qjqrleGfe/T.app: replacing existing signature
+    iPhone 17 Pro (E532DC3C-15C7-4959-93EC-4FB8FC0D4585) (Booted) 
+t.zhihu: 19150
+===== https://www.zhihu.com/question/2117593105037893837/answer/2117982404795286015?share_code=abc&utm_psn=1
+  返回码 200 https://www.zhihu.com/question/2117593105037893837/answer/2117982404795286015?share_code=abc&utm_psn=1
+  加载完 https://www.zhihu.com/question/2117593105037893837/answer/2117982404795286015?share_code=abc&utm_psn=1
+  第1次 {"state":"loading"}
+  第3次 {"state":"ok","title":"如何看待 Blacklight 对中国工程院院士、清华信息科学技术学院院长戴琼海团队论文的造假质疑？","author":"黄河边儿","text":"我觉得Blacklight这次提出的质疑有很强的说服力。\n\n因为，这个质疑是找到了能够复现论文中部分数据的随机数生成程
+===== https://www.zhihu.com/question/2069036702111360902/answer/2069113507560404365
+  返回码 200 https://www.zhihu.com/question/2069036702111360902/answer/2069113507560404365
+  加载完 https://www.zhihu.com/question/2069036702111360902/answer/2069113507560404365
+  第1次 {"state":"loading"}
+  第3次 {"state":"ok","title":"知乎的开放平台的CLI有什么实际用处？","author":"老狼","text":"这几天知乎开放平台放出了一个新东西：zhihu CLI，官方配套的 Skill 也一并上线。简单说，就是知乎把站内搜索、全网搜索、热榜、直答，以及“我自己账号”的创作、关注、收藏数据，都封
+===== https://www.zhihu.com/answer/2069113507560404365
+  返回码 200 https://www.zhihu.com/question/2069036702111360902/answer/2069113507560404365
+  加载完 https://www.zhihu.com/question/2069036702111360902/answer/2069113507560404365
+  第1次 {"state":"loading"}
+  第4次 {"state":"ok","title":"知乎的开放平台的CLI有什么实际用处？","author":"老狼","text":"这几天知乎开放平台放出了一个新东西：zhihu CLI，官方配套的 Skill 也一并上线。简单说，就是知乎把站内搜索、全网搜索、热榜、直答，以及“我自己账号”的创作、关注、收藏数据，都封
+===== https://zhuanlan.zhihu.com/p/2106675320329856322?share_code=x
+  返回码 200 https://zhuanlan.zhihu.com/p/2106675320329856322?share_code=x
+  加载完 https://zhuanlan.zhihu.com/p/2106675320329856322?share_code=x
+  第1次 {"state":"loading"}
+  第4次 {"state":"ok","title":"这个平台开放搜索 API，每天免费 1 万次！","author":"AI科技风向标","text":"最近，知乎数据开放平台宣布：全网搜索和知乎搜索每天各免费提供 5000 次调用，合计 1 万次/天。想为 Agent 和 AI 应用接入中文联网搜索的朋友可以留意一下，这
+===== https://zhuanlan.zhihu.com/p/2040123971681658644
+  返回码 200 https://zhuanlan.zhihu.com/p/2040123971681658644
+  加载完 https://zhuanlan.zhihu.com/p/2040123971681658644
+  第1次 {"state":"loading"}
+  第4次 {"state":"ok","title":"别再手刷热榜了：知乎官方 Skill，把知乎热榜、搜索、直答装进 Codex","author":"AI机器侠","text":"[[图片1]]\n\n\n如果你做自媒体，最痛苦的事情通常不是写。\n\n是找选题。\n\n每天打开 X、知乎、公众号、新闻站，像在信息泥潭里捞
+完
