@@ -135,17 +135,27 @@ try:
     add(SERVER, "xhs-c", text="重新识别的字")
     check("iPhone 上补了图上的文字 → Mac 上更新", lambda: read(MAC, "xhs-c")["images"][0]["text"] == "重新识别的字 1")
 
+    line = lambda text: {"id": text, "at": "b0", "start": 0, "end": len(text), "text": text}
+    call(SERVER_PORT, "POST", "/api/marks/xhs-d", {"marks": [line("这是")]})
+    check("iPhone 上划线 → Mac 上也有", lambda: read(MAC, "xhs-d")["marks"] == [line("这是")])
+    call(MAC_PORT, "POST", "/api/marks/xhs-d", {"marks": []})
+    check("Mac 上取消划线 → iPhone 上也取消", lambda: read(SERVER, "xhs-d")["marks"] == [])
+
     # 断网：关掉服务器，两边各改各的，再打开服务器
     server_process.terminate(), server_process.wait()
     time.sleep(2)
     call(MAC_PORT, "DELETE", "/api/library/xhs-c")
     add(MAC, "xhs-f"), add(SERVER, "xhs-g")
     add(MAC, "xhs-e", saved_at="2026-12-30 11:00", text="Mac"), add(SERVER, "xhs-e", saved_at="2026-12-30 12:00", text="iPhone")
+    for library, text in ((MAC, "这是"), (SERVER, "正文")):
+        (library / "xhs-d" / "note.json").write_text(json.dumps(read(library, "xhs-d") | {"marks": [line(text)]}, ensure_ascii=False))
     time.sleep(2)
     server_process = start(SERVER_PORT, SERVER, XHS_OCR_PASSWORD=PASSWORD)
     processes.append(server_process)
     check("断网时两边各改各的，连上后对上", lambda: ids(MAC) == ["xhs-d", "xhs-e", "xhs-f", "xhs-g"]
           and read(MAC, "xhs-e")["images"][0]["text"] == "iPhone 1")
+
+    check("断网时两边各划了线，连上后两条都在", lambda: {m["text"] for m in read(MAC, "xhs-d")["marks"]} == {"这是", "正文"})
 
     # note.json 写坏了：另一边的不能跟着删
     good = (MAC / "xhs-f" / "note.json").read_bytes()

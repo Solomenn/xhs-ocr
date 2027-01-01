@@ -17,6 +17,7 @@
   --zh:"Songti SC","Noto Serif SC","Source Han Serif SC","STSong",serif;
   --enf:"Iowan Old Style","Palatino Linotype",Georgia,"Times New Roman",serif;
   --ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+  --read:var(--zh); --fs:17.5px;  /* 正文的字体和字号，点顶栏的 Aa 能改（见下面的 useType） */
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text)}
@@ -62,10 +63,21 @@ body.folded #undo{left:50%}
 #folders li:hover{background:#eceef1}
 #folders li.cur{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);color:var(--accent)}
 #folders li.drop{background:#dde8f5}
-#folders li button{display:none;border:0;background:none;padding:2px;border-radius:5px;color:var(--muted);cursor:pointer}
-#folders li:hover button{display:grid}
-#folders li button:hover{background:#dfe2e6;color:var(--text)}
-#folders li.add{color:var(--muted)}
+#folders li button{display:grid;place-items:center;width:24px;height:24px;margin:-3px 0;padding:0;border:0;background:none;border-radius:6px;color:var(--muted);cursor:pointer;flex:none}
+#folders li button:hover,#toc li button:hover{background:#dfe2e6;color:var(--text)}
+#folders li button svg{color:inherit}
+#folders li button.ok,#folders li button.ok:hover{color:#fff;background:var(--accent)}
+svg.dots{fill:currentColor;stroke:none}
+/* 每个文件夹、每条帖子右边的 ⋯：电脑上鼠标移上去才出现，手机上没有鼠标，一直显示 */
+#toc li{position:relative}
+#toc li button{position:absolute;right:6px;top:8px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;background:none;border-radius:6px;color:var(--muted);cursor:pointer}
+body.selecting #toc li button{display:none}
+@media (hover:hover){
+  #folders li:not(:hover) button.more,#toc li:not(:hover) button{display:none}
+  #toc li button{background:#eceef1}  /* 盖在标题最右边，标题不因为它出现而重新折行 */
+}
+#folders li.add{color:var(--accent)}
+#folders li.add > svg{color:var(--accent)}
 #folders input{flex:1;min-width:0;font:13.5px var(--ui);border:1px solid #9fb4cf;border-radius:6px;padding:3px 6px;outline:none}
 #folders .err{font-size:12px;color:#c0392b;padding:0 10px 6px 34px}
 /* 列表上面一行：当前看的文件夹 + 多选 */
@@ -79,7 +91,11 @@ body.selecting #toc li a.sel::after{content:"";position:absolute;left:16px;top:1
 #selbar{display:none;position:sticky;bottom:0;background:var(--side);border-top:1px solid var(--line);padding:10px 16px;gap:8px;align-items:center;font-size:13px}
 body.selecting #selbar{display:flex}
 #selbar span{flex:1;color:var(--muted)}
-#selbar select{font:13px var(--ui);padding:4px 6px;border-radius:6px;border:1px solid var(--line);background:#fff}
+#selbar button{border:1px solid var(--line);background:#fff;font:13px var(--ui);color:var(--text);padding:6px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+#selbar button:disabled{opacity:.45;cursor:default}
+#selbar button.main{background:var(--accent);border-color:var(--accent);color:#fff;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+#toc .none{padding:22px 12px;text-align:center;font-size:13px;color:var(--muted)}
+#toc .none button{position:static;display:block;width:auto;height:auto;margin:12px auto 0;padding:8px 14px;background:var(--accent);color:#fff;font:13.5px var(--ui);border-radius:8px}
 
 /* 正文 */
 #main{flex:1;min-width:0}
@@ -96,10 +112,10 @@ svg.filled{fill:#f5a623;stroke:#f5a623}  /* 已收藏的星星：点亮成黄色
 
 article{max-width:720px;margin:0 auto;padding:10px 28px 80px}
 header.head{margin:18px 0 34px;padding-bottom:22px;border-bottom:1px solid var(--line)}
-header.head h1{font-size:31px;line-height:1.35;margin:0 0 8px;font-weight:600}
+header.head h1{font-family:var(--read);font-size:calc(var(--fs) + 13.5px);line-height:1.35;margin:0 0 8px;font-weight:600}
 header.head .meta{font-family:var(--ui);font-size:13px;color:var(--muted);margin-top:12px}
 
-.b{position:relative;font-size:17.5px;line-height:1.95;margin:0 0 .9em;text-align:justify;white-space:pre-wrap;word-break:break-word}
+.b{position:relative;font-family:var(--read);font-size:var(--fs);line-height:1.95;margin:0 0 .9em;text-align:justify;white-space:pre-wrap;word-break:break-word}
 article.wide{max-width:900px}
 figure{margin:1.6em 0;text-align:center}
 figure img{max-width:100%;border-radius:6px;display:block}
@@ -110,7 +126,7 @@ figure.side{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap
 .label{font-family:var(--ui);font-size:12.5px;letter-spacing:.5px;color:var(--muted);margin:0 0 10px}
 /* 小红书图上的文字：宋体、和正文一样大，好读；左边一条细竖线，表示这是图上的字，不是正文 */
 figure.side .ocr{margin:0;background:none;border:0;border-left:2px solid #d5dbe3;border-radius:0;padding:0 36px 0 16px;
-  font-family:var(--zh);font-size:17px;line-height:1.9;color:#3d434b;white-space:normal}
+  font-family:var(--read);font-size:calc(var(--fs) - .5px);line-height:1.9;color:#3d434b;white-space:normal}
 figure.side .ocr p{margin:0 0 .7em;text-align:justify}
 figure.side .ocr button{top:-4px;right:0}
 /* 知乎：图片放在原文里的位置，图上的文字默认收起 */
@@ -118,7 +134,7 @@ figure.inline details{text-align:left;margin-top:6px;font-family:var(--ui)}
 figure.inline summary{font-size:13px;color:var(--muted);cursor:pointer;width:max-content;margin:0 auto}
 figure.inline summary:hover{color:var(--text)}
 /* 图片上识别出的文字：用 nnTRANS 里英文原文块的样子 */
-.ocr{position:relative;font-family:var(--ui);font-size:15.5px;line-height:1.8;color:var(--en);text-align:left;white-space:pre-wrap;word-break:break-word;
+.ocr{position:relative;font-family:var(--ui);font-size:calc(var(--fs) - 2px);line-height:1.8;color:var(--en);text-align:left;white-space:pre-wrap;word-break:break-word;
   background:var(--enbg);border-left:2px solid #c3d0e0;padding:10px 40px 10px 14px;margin:8px 0 2px;border-radius:0 6px 6px 0}
 .ocr button,figure .pic button{position:absolute;border:0;cursor:pointer;display:grid;place-items:center;border-radius:7px}
 .ocr button{top:6px;right:6px;width:28px;height:28px;background:none;color:var(--muted)}
@@ -136,19 +152,36 @@ figure .pic button.done{color:#7dffb3 !important}
 .comments summary button:hover{background:#eceef1;color:var(--text)}
 .comments .cm{padding:14px 0;border-bottom:1px solid var(--line)}
 .comments .cm.reply{margin:10px 0 0 22px;padding:0;border:0}
-.comments .who{font-size:12.5px;color:var(--muted);margin-bottom:3px}
-.comments .txt{font-family:var(--zh);font-size:16px;line-height:1.8;white-space:pre-wrap;word-break:break-word}
+.comments .who{font-size:calc(var(--fs) - 3.5px);font-weight:600;color:var(--text);margin-bottom:3px}
+.comments .when{font-size:12.5px;color:var(--muted);margin-top:4px}
+.comments .txt{font-family:var(--read);font-size:calc(var(--fs) - 1.5px);line-height:1.8;white-space:pre-wrap;word-break:break-word}
 .empty{color:var(--muted);font-family:var(--ui);font-size:14px;text-align:center;padding:80px 20px}
 #toc li a:focus{outline:none}
 /* 取消收藏以后底部的"已取消收藏 · 撤销" */
 #undo{position:fixed;left:calc(50% + 150px);bottom:24px;transform:translateX(-50%);z-index:30;display:none;align-items:center;gap:14px;
   background:#1f2328;color:#fff;font:13.5px var(--ui);padding:9px 10px 9px 16px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
 #undo.show{display:flex;animation:fade .2s both}
-#undo button{border:0;background:rgba(255,255,255,.14);color:#fff;font:13px var(--ui);padding:4px 12px;border-radius:7px;cursor:pointer}
+#undo{width:max-content;max-width:calc(100vw - 24px)}
+#undo button{flex:none;border:0;background:rgba(255,255,255,.14);color:#fff;font:13px var(--ui);padding:4px 12px;border-radius:7px;cursor:pointer}
 #undo button:hover{background:rgba(255,255,255,.26)}
+/* 知乎正文里的小标题 */
+.b.h{font-weight:600;font-size:calc(var(--fs) + 2px);line-height:1.5;margin:1.6em 0 .7em;text-align:left}
+/* 划线，和选中文字时出现的"划线"按钮 */
+.mark{text-decoration:underline;text-decoration-color:#e0922f;text-decoration-thickness:2px;text-underline-offset:.28em;text-decoration-skip-ink:none;cursor:pointer}
+#pill{position:fixed;z-index:25;display:none;border:0;background:#1f2328;color:#fff;font:14px var(--ui);padding:9px 18px;border-radius:20px;box-shadow:0 4px 18px rgba(0,0,0,.22);cursor:pointer;
+  -webkit-user-select:none;user-select:none;touch-action:none}
+#pill.show{display:block}
+/* 点顶栏的 Aa 弹出的字号和字体 */
+#type{position:fixed;z-index:25;display:none;width:236px;padding:10px;background:#fff;border:1px solid #d9dce0;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.16)}
+#type.show{display:grid;gap:8px}
+#type div{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+#type button{height:42px;border:0;border-radius:8px;background:#f0f1f3;color:var(--text);cursor:pointer;font-size:16px}
+#type button.on{background:#dde8f5;color:var(--accent)}
+#type button:disabled{opacity:.35}
+.aa{font:500 17px var(--ui)}
 /* 右键点左边列表里的帖子弹出的菜单 */
 #ctx{position:fixed;z-index:40;min-width:200px;max-width:300px;background:rgba(250,250,251,.97);border:1px solid #d9dce0;border-radius:9px;
-  box-shadow:0 8px 28px rgba(0,0,0,.16);padding:5px;font:13.5px var(--ui);display:none}
+  box-shadow:0 8px 28px rgba(0,0,0,.16);padding:5px;font:13.5px var(--ui);display:none;max-height:70vh;overflow-y:auto}
 #ctx.show{display:block}
 #ctx div.item{padding:5px 10px;border-radius:5px;cursor:default;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ctx div.item:hover{background:var(--accent);color:#fff}
@@ -158,6 +191,22 @@ figure .pic button.done{color:#7dffb3 !important}
 
 /* iPhone 上输入框的字小于 16px 时，点进去页面会自动放大 */
 @media (pointer:coarse){#q,#folders input{font-size:16px}}
+/* 手指点的地方做大一些 */
+@media (pointer:coarse){
+  #folders li{padding:9px 6px 9px 10px;font-size:15px}
+  #folders li button{width:36px;height:36px;margin:-9px 0}
+  #toc li a{font-size:15px;padding:10px 46px 10px 12px}
+  #toc li a span{font-size:12.5px}
+  #toc li button{width:40px;height:40px;right:2px;top:6px}
+  #listhead{font-size:13px}
+  #listhead button{font-size:15px;padding:8px 4px}
+  #selbar button{font-size:15px;padding:9px 12px}
+  #ctx{min-width:230px;font-size:16px}
+  #ctx div.item{padding:11px 14px}
+  #ctx div.head{padding:8px 14px 4px;font-size:13px}
+  #ctx div.item.sub{padding-left:28px}
+  #undo button{font-size:15px;padding:8px 14px}
+}
 @media (max-width:860px){
   #side{position:fixed;left:0;top:0;z-index:20;transform:translateX(-100%);transition:transform .25s}
   #undo{left:50%}
@@ -166,9 +215,21 @@ figure .pic button.done{color:#7dffb3 !important}
   body.folded #side{display:block}
   #fold{display:block}
   body.menu #shade{display:block}
-  article{padding:6px 20px 60px}
+  /* 手机上的正文照知乎 App 量出来的排版：字 17、行高 1.58（行距约 27）、两段之间空一行（段距约 53）、左对齐、左右各留 16 */
+  :root{--read:var(--ui);--fs:17px}
+  #bar{padding:8px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+  article{padding:4px 16px 60px;color:#191b1f}
+  header.head{margin:14px 0 20px;padding-bottom:16px}
+  .b{line-height:1.58;margin-bottom:1.55em;text-align:left}
+  figure{margin:0 0 1.5em}
+  figure.side .ocr{line-height:1.6;padding-right:30px;color:#191b1f}
+  figure.side .ocr p{text-align:left;margin-bottom:.6em}
+  .comments .txt{font-size:calc(var(--fs) - 2px);line-height:1.66}
+  .comments .who{font-size:calc(var(--fs) - 2px);font-weight:500}
+  .comments .cm{padding:16px 0}
+  .comments .cm.reply{margin:16px 0 0 20px}
   figure.side{grid-template-columns:1fr;gap:10px}
-  header.head h1{font-size:26px}
+  header.head h1{font-size:calc(var(--fs) + 4px)}
 }
 </style>
 </head>
@@ -181,7 +242,7 @@ figure .pic button.done{color:#7dffb3 !important}
   <ul id="folders"></ul>
   <div id="listhead"><span id="where"></span><button id="selectBtn" type="button">多选</button></div>
   <ul id="toc"></ul>
-  <div id="selbar"><span id="selcount"></span><select id="moveTo"></select></div>
+  <div id="selbar"><span id="selcount"></span><button id="dropBtn" type="button">取消收藏</button><button id="moveBtn" type="button">移到…</button></div>
 </aside>
 <div id="shade"></div>
 <div id="main">
@@ -189,6 +250,8 @@ figure .pic button.done{color:#7dffb3 !important}
   <article id="art"></article>
   <div id="undo"><span id="undoText"></span><button id="undoBtn" type="button">撤销</button></div>
   <div id="ctx"></div>
+  <div id="type"></div>
+  <button id="pill" type="button"></button>
 </div>
 <script src="/common.js"></script>
 <script>
@@ -204,10 +267,10 @@ let folderNames = []; // 自己建的文件夹，按建立的先后（不含"未
 let folder = null;    // 左边正在看的文件夹：null = 全部收藏，"" = 未分类，其余 = 文件夹名
 let selected = new Set();  // 多选时选中的帖子 ID
 const foldersEl = document.getElementById("folders");
-const moveTo = document.getElementById("moveTo");
+let filling = null;   // 正在给哪个空文件夹选帖子（点了空文件夹里的"选帖子放进来"）：文件夹名；没在选 = null
 let shownIds = [];    // 左边列表里现在显示的帖子 ID，从上到下（drawToc 写）
 let lastClicked = null;  // 多选时上一次点的帖子 ID：按住 Shift 点另一条时，选上这两条之间的所有帖子
-let pending = null;   // 刚取消收藏、还在等撤销的帖子：{ removed: [{ note, index }], timer }
+let pending = null;   // 底部正在显示的撤销条：{ removed: [{ note, index }]（刚取消收藏的帖子，删的是文件夹时是空的）, undo: 点撤销做什么, commit: 不撤销时做什么, timer }
 
 // 在浏览器里（例如 iPhone）打开时，顶栏左边加一个回到提取页面的按钮；Mac 上主界面是单独的窗口，不需要
 if (!native) {
@@ -271,9 +334,10 @@ function inFolder(note) {
 // 左边的文件夹列表：全部收藏、未分类、自己建的文件夹（每个后面是里面的帖子数），最后一行新建文件夹。
 //   点一行 → 列表只显示这个文件夹里的帖子
 //   把帖子从列表拖到一行上松手 → 移进这个文件夹（拖的是选中的帖子之一时，选中的都移进去）
-//   自己建的文件夹，鼠标移上去右边出现两个按钮：铅笔 = 改名，× = 删掉文件夹（里面的帖子回到"未分类"，不会删掉帖子）
-//   新建文件夹：点最后一行 → 变成输入框，输名字按回车；多选了帖子时，选中的帖子直接放进新文件夹
-function drawFolders(error = "") {
+//   自己建的文件夹，右边的 ⋯（或者右键点这一行）→ 改名、删除文件夹（里面的帖子回到"未分类"，不会删掉帖子；删了可以撤销）
+//   新建文件夹：点最后一行 → 变成输入框，输完名字点勾、按回车、或者点别处都算建好，然后列表打开这个新文件夹；
+//     多选了帖子时，选中的帖子直接放进新文件夹
+function drawFolders() {
   foldersEl.innerHTML = "";
   const row = (name, key, count) => {
     const li = document.createElement("li");
@@ -302,19 +366,16 @@ function drawFolders(error = "") {
   row("未分类", "", notes.filter((n) => !n.folder).length);
   for (const name of folderNames) {
     const li = row(name, name, notes.filter((n) => n.folder === name).length);
-    const rename = button(ICON.pencil, "改名", () => editRow(li, name, async (value) => {
-      await send("POST", "/api/folders/rename", { old: name, new: value });
-      notes.forEach((n) => { if (n.folder === name) n.folder = value.trim(); });
-      if (folder === name) folder = value.trim();
-    }), false);
-    const remove = button(ICON.close, "删掉文件夹（里面的帖子回到未分类）", async () => {
-      await send("DELETE", `/api/folders/${encodeURIComponent(name)}`);
-      notes.forEach((n) => { if (n.folder === name) n.folder = ""; });
-      if (folder === name) folder = null;
-      await loadFolders();
-    }, false);
-    for (const b of [rename, remove]) b.addEventListener("click", (e) => e.stopPropagation());
-    li.append(rename, remove);
+    const menu = (x, y) => popup(x, y, (item) => {
+      item("改名", () => editRow(li, name, async (value) => {
+        await send("POST", "/api/folders/rename", { old: name, new: value });
+        notes.forEach((n) => { if (n.folder === name) n.folder = value; });
+        if (folder === name) folder = value;
+      }));
+      item("删除文件夹", () => removeFolder(name));
+    });
+    li.oncontextmenu = (e) => { e.preventDefault(); menu(e.clientX, e.clientY); };
+    li.append(moreButton(menu));
   }
   const add = document.createElement("li");
   add.className = "add";
@@ -326,40 +387,82 @@ function drawFolders(error = "") {
   add.onclick = () => editRow(add, "", async (value) => {
     const ids = [...selected];
     await send("POST", "/api/folders", { name: value, ids });
-    notes.forEach((n) => { if (ids.includes(n.id)) n.folder = value.trim(); });
+    notes.forEach((n) => { if (ids.includes(n.id)) n.folder = value; });
+    folder = value;
     if (ids.length) endSelecting();
   });
   foldersEl.append(add);
-  if (error) {
-    const err = document.createElement("div");
-    err.className = "err";
-    err.textContent = error;
-    foldersEl.append(err);
-  }
 }
 
-// 把一行变成输入框，里面先填好 value：按回车 → 调用 save(输入的字)，成功后重画文件夹列表；出错 → 在下面显示原因；按 Esc 或点别处 → 不改
+// 右边的 ⋯ 按钮：点了在它旁边弹出菜单，menu(x, y) 负责弹
+function moreButton(menu) {
+  const b = button(ICON.more, "更多", () => { const r = b.getBoundingClientRect(); menu(r.right, r.bottom); }, false);
+  b.classList.add("more");
+  b.addEventListener("click", (e) => e.stopPropagation());
+  return b;
+}
+
+// 删除文件夹：马上删，里面的帖子回到"未分类"；底部出现撤销，点了就按原来的位置建回来，帖子也放回去
+async function removeFolder(name) {
+  commitUnsave();
+  const index = folderNames.indexOf(name);
+  const ids = notes.filter((n) => n.folder === name).map((n) => n.id);
+  const was = folder;
+  await send("DELETE", `/api/folders/${encodeURIComponent(name)}`);
+  notes.forEach((n) => { if (n.folder === name) n.folder = ""; });
+  await loadFolders();
+  showUndo(`已删除文件夹「${name}」` + (ids.length ? `，${ids.length} 条帖子在未分类` : ""), {
+    undo: async () => {
+      await send("POST", "/api/folders", { name, ids, index });
+      notes.forEach((n) => { if (ids.includes(n.id)) n.folder = name; });
+      folder = was;
+      await loadFolders();
+    },
+  });
+}
+
+// 把一行变成输入框，里面先填好 value，右边是勾和叉：
+//   点勾、按回车、点别处 → 调用 save(输入的字)，成功后重画文件夹列表；出错（例如重名）→ 下面显示原因，输入的字还在，接着改
+//   点叉、按 Esc、什么都没输、没改 → 不改
 function editRow(li, value, save) {
+  foldersEl.querySelectorAll(".err").forEach((e) => e.remove());
   li.innerHTML = ICON.folder;
-  li.onclick = null;
+  li.onclick = li.oncontextmenu = null;
   const input = document.createElement("input");
   input.value = value;
-  li.append(input);
-  input.focus();
-  input.select();
+  input.placeholder = "文件夹名";
+  input.enterKeyHint = "done";
   let busy = false;
-  input.onkeydown = async (e) => {
-    if (e.key === "Escape") return drawFolders();
-    if (e.key !== "Enter" || e.isComposing || busy) return;  // 正在用输入法打字时的回车是选字，不算
+  const cancel = () => { busy = true; drawFolders(); };
+  const finish = async () => {
+    if (busy) return;
+    const name = input.value.trim();
+    if (!name || name === value) return cancel();
     busy = true;
     try {
-      await save(input.value);
+      await save(name);
       await loadFolders();
     } catch (error) {
-      drawFolders(error.message);
+      busy = false;
+      foldersEl.querySelectorAll(".err").forEach((e) => e.remove());
+      const err = document.createElement("div");
+      err.className = "err";
+      err.textContent = error.message;
+      li.after(err);
     }
   };
-  input.onblur = () => { if (!busy) drawFolders(); };
+  input.onkeydown = (e) => {
+    if (e.key === "Escape") return cancel();
+    if (e.key === "Enter" && !e.isComposing) finish();  // 正在用输入法打字时的回车是选字，不算
+  };
+  input.onblur = () => { if (document.hasFocus()) finish(); };  // 切到别的 App 时也会失去焦点，那时不算输完
+  const ok = button(ICON.ok, "好", finish, false);
+  ok.classList.add("ok");
+  const no = button(ICON.close, "不改了", cancel, false);
+  for (const b of [ok, no]) b.onpointerdown = b.onmousedown = (e) => e.preventDefault();  // 点按钮时输入框不算"点了别处"
+  li.append(input, ok, no);
+  input.focus();
+  input.select();
 }
 
 // 把几条帖子移进文件夹 key（"" = 未分类），然后退出多选
@@ -370,49 +473,83 @@ async function moveNotes(ids, key) {
 }
 
 // 多选：点列表上面的"多选"（或者按住 ⌘ / Shift 点帖子）进入；进入后点帖子是选上 / 取消，不打开帖子。
-// 选了以后可以：从最下面的"移到…"选一个文件夹；或者点"用选中的 N 条新建文件夹"；或者把其中一条拖到左边某个文件夹上。
+// 选了以后，在最下面：取消收藏，或者"移到…"选一个文件夹（也可以当场新建一个）；电脑上还可以把其中一条拖到左边某个文件夹上。
 function startSelecting() {
   document.body.classList.add("selecting");
   drawToc();
 }
 function endSelecting() {
   selected = new Set();
+  filling = null;
   document.body.classList.remove("selecting");
   drawFolders();
   drawToc();
 }
-document.getElementById("selectBtn").onclick = () =>
-  document.body.classList.contains("selecting") ? endSelecting() : startSelecting();
-moveTo.onchange = async () => {
-  const key = moveTo.value;
-  moveTo.value = "-";
-  if (key !== "-" && selected.size) await moveNotes([...selected], key);
+document.getElementById("selectBtn").onclick = () => {
+  if (!document.body.classList.contains("selecting")) return startSelecting();
+  if (filling) folder = filling;  // 不选了 → 回到刚才那个空文件夹
+  endSelecting();
 };
+document.getElementById("dropBtn").onclick = () => { const ids = [...selected]; endSelecting(); unsave(ids); };
+document.getElementById("moveBtn").onclick = async (e) => {
+  if (filling) {
+    const name = filling;
+    folder = name;
+    return moveNotes([...selected], name);
+  }
+  const r = e.currentTarget.getBoundingClientRect();
+  popup(r.left, r.top, (item) => moveItems(item, [...selected]));
+};
+// 菜单里的文件夹：未分类和自己建的，一个一行（这几条已经都在的那个不列），最后是新建文件夹
+function moveItems(item, ids, cls = "item") {
+  const here = new Set(ids.map((id) => notes.find((n) => n.id === id).folder || ""));
+  for (const [key, name] of [["", "未分类"], ...folderNames.map((f) => [f, f])]) {
+    if (here.size === 1 && here.has(key)) continue;
+    item(name, () => moveNotes(ids, key), cls);
+  }
+  item("新建文件夹…", () => {
+    selected = new Set(ids);
+    startSelecting();
+    drawFolders();
+    foldersEl.querySelector(".add").click();
+    foldersEl.querySelector("input").scrollIntoView({ block: "center" });
+  }, cls);
+}
 
 function drawSelbar() {
   const selecting = document.body.classList.contains("selecting");
-  document.getElementById("selectBtn").textContent = selecting ? "完成" : "多选";
+  document.getElementById("selectBtn").textContent = !selecting ? "多选" : filling || !selected.size ? "取消" : "完成";
   document.getElementById("selcount").textContent = `已选 ${selected.size} 条`;
-  moveTo.innerHTML = "";
-  for (const [value, name] of [["-", "移到…"], ["", "未分类"], ...folderNames.map((f) => [f, f])]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = name;
-    moveTo.append(option);
-  }
-  moveTo.disabled = !selected.size;
+  const move = document.getElementById("moveBtn"), drop = document.getElementById("dropBtn");
+  move.textContent = filling ? `放进「${filling}」` : "移到…";
+  move.className = filling ? "main" : "";
+  drop.style.display = filling ? "none" : "";
+  move.disabled = drop.disabled = !selected.size;
 }
 
 function drawToc() {
   const query = q.value.trim();
-  document.getElementById("where").textContent = folder === null ? "全部收藏" : folder || "未分类";
+  document.getElementById("where").textContent = filling ? `选帖子放进「${filling}」` : folder === null ? "全部收藏" : folder || "未分类";
   drawSelbar();
   const shown = notes.filter((n) => (source === "all" || n.source === source) && inFolder(n) && matches(n, query));
   shownIds = shown.map((n) => n.id);
   const hadFocus = toc.contains(document.activeElement);  // 重画前焦点在列表里 → 重画后放回正在看的那一条，方向键能接着用
   toc.innerHTML = "";
   if (query) toc.insertAdjacentHTML("beforeend", `<div class="cnt">找到 ${shown.length} 条</div>`);
-  else if (!shown.length && notes.length) toc.insertAdjacentHTML("beforeend", `<div class="cnt">这里还没有帖子。把左边列表里的帖子拖到文件夹上，或者多选以后移过来。</div>`);
+  else if (!shown.length && notes.length) {
+    const none = document.createElement("div");
+    none.className = "none";
+    none.textContent = "这里还没有帖子";
+    // 自己建的文件夹是空的 → 给一个按钮：列表换成全部收藏，选好以后点最下面的"放进「文件夹名」"
+    if (folder && source === "all") {
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.textContent = "选帖子放进来";
+      pick.onclick = () => { filling = folder; folder = null; selected = new Set(); startSelecting(); drawFolders(); };
+      none.append(pick);
+    }
+    toc.append(none);
+  }
   for (const note of shown) {
     const li = document.createElement("li");
     const a = document.createElement("a");
@@ -445,7 +582,7 @@ function drawToc() {
       document.body.classList.remove("menu");
     };
     a.oncontextmenu = (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, note); };
-    li.append(a);
+    li.append(a, moreButton((x, y) => openMenu(x, y, note)));
     makeDraggable(li, note.id);
     toc.append(li);
   }
@@ -455,7 +592,7 @@ function drawToc() {
 
 // 取消收藏 ids 这几条（右上角的星星、右键菜单、Delete 键都走这里）：
 //   先只从列表里拿掉，底部显示"已取消收藏 · 撤销"；6 秒内点撤销或按 ⌘Z → 放回原来的位置，什么都没删
-//   6 秒到了，或者又取消收藏了别的帖子 → 这时才真的删掉（xhs_ocr/server.py 的 unsave 删掉这条收藏的文件夹）
+//   6 秒到了、又取消收藏了别的帖子、或者离开了这个页面（切到别的 App、关掉） → 这时才真的删掉（xhs_ocr/server.py 的 unsave 删掉这条收藏的文件夹）
 //   正在看的那条被取消 → 右边换成列表里它下面的一条（下面没有了就换上面的一条）
 function unsave(ids) {
   commitUnsave();
@@ -469,68 +606,79 @@ function unsave(ids) {
   }
   notes = notes.filter((n) => !ids.includes(n.id));
   ids.forEach((id) => selected.delete(id));
-  pending = { removed, timer: setTimeout(commitUnsave, 6000) };
-  document.getElementById("undoText").textContent = removed.length > 1 ? `已取消收藏 ${removed.length} 条` : "已取消收藏";
-  document.getElementById("undo").className = "show";
+  showUndo(removed.length > 1 ? `已取消收藏 ${removed.length} 条` : "已取消收藏", {
+    removed,
+    commit: () => Promise.all(removed.map((r) => fetch(`/api/library/${r.note.id}`, { method: "DELETE", keepalive: true }))),  // keepalive：页面关掉了也发完
+    undo: () => {
+      for (const r of removed) notes.splice(Math.min(r.index, notes.length), 0, r.note);
+      drawTabs();
+      drawFolders();
+      show(removed[0].note.id);
+    },
+  });
   drawTabs();
   drawFolders();
   if (next !== current) show(next); else drawToc();
 }
-async function commitUnsave() {
-  if (!pending) return;
-  const { removed, timer } = pending;
+// 底部显示 text 和"撤销"按钮，6 秒后收起
+function showUndo(text, { removed = [], undo, commit = () => {} }) {
+  commitUnsave();
+  pending = { removed, undo, commit, timer: setTimeout(commitUnsave, 6000) };
+  document.getElementById("undoText").textContent = text;
+  document.getElementById("undo").className = "show";
+}
+function closeUndo() {
+  const was = pending;
   pending = null;
-  clearTimeout(timer);
+  if (was) clearTimeout(was.timer);
   document.getElementById("undo").className = "";
-  for (const r of removed) await fetch(`/api/library/${r.note.id}`, { method: "DELETE" });
+  return was;
+}
+function commitUnsave() {
+  const was = closeUndo();
+  if (was) return was.commit();
 }
 function undoUnsave() {
-  if (!pending) return;
-  const { removed, timer } = pending;
-  pending = null;
-  clearTimeout(timer);
-  document.getElementById("undo").className = "";
-  for (const r of removed) notes.splice(Math.min(r.index, notes.length), 0, r.note);
-  drawTabs();
-  drawFolders();
-  show(removed[0].note.id);
+  const was = closeUndo();
+  if (was) return was.undo();
 }
 document.getElementById("undoBtn").onclick = undoUnsave;
+window.addEventListener("pagehide", commitUnsave);
+document.addEventListener("visibilitychange", () => { if (document.hidden) commitUnsave(); });
 
-// 右键菜单：右键点左边列表里的一条帖子弹出。点的这条在多选里被选上了 → 菜单里的操作对所有选中的帖子做；否则只对这一条做。
-//   在浏览器里打开原帖（只对点的这一条）
-//   移到文件夹：未分类和自己建的文件夹，一个一行（这几条已经都在的那个文件夹不列）
-//   取消收藏（可以撤销，见 unsave）
+// 弹出菜单：在 (x, y) 旁边弹出，build(item, line) 往里放东西：item(文字, 点了做什么) 放一项，line() 放一条横线
 // 点菜单外面、按 Esc、滚动页面 → 菜单关掉
 const ctx = document.getElementById("ctx");
-function openMenu(x, y, note) {
-  const ids = selected.has(note.id) ? [...selected] : [note.id];
+function popup(x, y, build) {
   ctx.innerHTML = "";
-  const item = (text, onClick, cls = "item") => {
+  build((text, onClick, cls = "item") => {
     const div = document.createElement("div");
     div.className = cls;
     div.textContent = text;
     if (onClick) div.onclick = () => { closeMenu(); onClick(); };
     ctx.append(div);
-  };
-  item("在浏览器里打开原帖", () => (native ? tell({ action: "open-url", url: note.link }) : window.open(note.link, "_blank")));
-  ctx.append(document.createElement("hr"));
-  item(ids.length > 1 ? `把选中的 ${ids.length} 条移到` : "移到", null, "head");
-  const here = new Set(ids.map((id) => notes.find((n) => n.id === id).folder || ""));
-  for (const [key, name] of [["", "未分类"], ...folderNames.map((f) => [f, f])]) {
-    if (here.size === 1 && here.has(key)) continue;
-    item(name, () => moveNotes(ids, key), "item sub");
-  }
-  ctx.append(document.createElement("hr"));
-  item(ids.length > 1 ? `取消收藏选中的 ${ids.length} 条` : "取消收藏", () => { unsave(ids); if (ids.length > 1) endSelecting(); });
+  }, () => ctx.append(document.createElement("hr")));
   ctx.className = "show";
-  // 菜单放在鼠标右下方；靠近窗口右边或下边时往左、往上挪，整个菜单都在窗口里
-  ctx.style.left = Math.min(x, innerWidth - ctx.offsetWidth - 8) + "px";
-  ctx.style.top = Math.min(y, innerHeight - ctx.offsetHeight - 8) + "px";
+  // 菜单放在右下方；靠近窗口右边或下边时往左、往上挪，整个菜单都在窗口里
+  ctx.style.left = Math.max(8, Math.min(x, innerWidth - ctx.offsetWidth - 8)) + "px";
+  ctx.style.top = Math.max(8, Math.min(y, innerHeight - ctx.offsetHeight - 8)) + "px";
+}
+// 一条帖子的菜单：右键点左边列表里的帖子，或者点它右边的 ⋯。这条在多选里被选上了 → 菜单里的操作对所有选中的帖子做；否则只对这一条做。
+//   在浏览器里打开原帖（只对点的这一条）；移到文件夹（见 moveItems）；取消收藏（可以撤销，见 unsave）
+function openMenu(x, y, note) {
+  const ids = selected.has(note.id) ? [...selected] : [note.id];
+  popup(x, y, (item, line) => {
+    item("在浏览器里打开原帖", () => (native ? tell({ action: "open-url", url: note.link }) : window.open(note.link, "_blank")));
+    line();
+    item(ids.length > 1 ? `把选中的 ${ids.length} 条移到` : "移到", null, "head");
+    moveItems(item, ids, "item sub");
+    line();
+    item(ids.length > 1 ? `取消收藏选中的 ${ids.length} 条` : "取消收藏", () => { unsave(ids); if (ids.length > 1) endSelecting(); });
+  });
 }
 function closeMenu() { ctx.className = ""; }
-document.addEventListener("mousedown", (e) => { if (!ctx.contains(e.target)) closeMenu(); });
-document.addEventListener("scroll", closeMenu, true);
+document.addEventListener("pointerdown", (e) => { if (!ctx.contains(e.target)) closeMenu(); });
+document.addEventListener("scroll", (e) => { if (e.target !== ctx) closeMenu(); }, true);
 window.addEventListener("blur", closeMenu);
 
 // 键盘：
@@ -544,6 +692,7 @@ document.addEventListener("keydown", (e) => {
   if (e.metaKey && e.key.toLowerCase() === "z" && !typing && pending) { e.preventDefault(); undoUnsave(); return; }
   if (e.key === "Escape") {
     if (ctx.className) return closeMenu();
+    if (typeBox.className) return closeType();
     if (document.body.classList.contains("selecting") && !typing) return endSelecting();
     return;
   }
@@ -634,11 +783,13 @@ function figure(note, i, pic = null) {
     // 小红书：每一行（一段）一个段落
     for (const line of text.split("\n")) {
       const p = document.createElement("p");
-      p.textContent = line;
+      block(p, `t${i}-${ocr.children.length}`, line);
       ocr.append(p);
     }
   } else {
-    ocr.textContent = text;
+    const div = document.createElement("div");
+    block(div, `t${i}`, text);
+    ocr.append(div);
   }
   ocr.append(button(ICON.copy, "复制这张图上的文字", () => copyText(text)));
   if (note.source === "xhs") {
@@ -665,7 +816,7 @@ function show(id) {
   bar.querySelectorAll(".icon").forEach((b) => b.remove());
   const note = notes.find((n) => n.id === id);
   if (!note) {
-    art.innerHTML = `<div class="empty">${notes.length ? "在左边选一个收藏。" : "还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。"}</div>`;
+    art.innerHTML = `<div class="empty">${notes.length ? "在左边选一个收藏。" : native ? "还没有收藏。在菜单栏小窗口里点帖子右上角的星星就能收藏。" : "还没有收藏。提取一条帖子以后，点它右上角的星星就能收藏。"}</div>`;
     return;
   }
   // 显示和复制的图上文字：去掉多余空行，再去掉和前一张图开头重复的几行
@@ -673,7 +824,10 @@ function show(id) {
   const body = [note.title, stripTags(plainText(note.desc))].filter(Boolean).join("\n\n");
   const allText = () => joinAllText(body, note.shownTexts);
   if (native) bar.append(iconButton(ICON.open, "在浏览器里打开原帖", () => tell({ action: "open-url", url: note.link }), false));
+  const aa = iconButton('<span class="aa">Aa</span>', "字号和字体", () => openType(aa), false);
+  aa.classList.add("typeBtn");
   bar.append(
+    aa,
     iconButton(ICON.starFilled, "取消收藏", () => unsave([note.id]), false),
     iconButton(ICON.rich, "复制全部图文（正文、图片和图上的文字，按原来的顺序）", () => copyRich(richBlocks(note, note.texts))),
     iconButton(ICON.all, "复制全部文字（正文 + 所有图片上的文字）", () => copyText(allText())),
@@ -703,6 +857,7 @@ function show(id) {
   }
   // 正文每一行是一段（知乎正文的段落之间只隔一个换行）；[[图片N]] 这一行换成第 N 张图片，其余每行显示成一段
   const placed = new Set();
+  const styles = [...(note.styles || [])];
   for (const para of desc.split(/\n+/)) {
     const mark = para.trim().match(/^\[\[图片(\d+)\]\]$/);
     if (mark) {
@@ -713,7 +868,10 @@ function show(id) {
     if (!para.trim()) continue;
     const p = document.createElement("p");
     p.className = "b";
-    p.textContent = para.trim();
+    const line = para.trim();
+    const look = stylesOf(line, styles);
+    if (look.h) p.classList.add("h");
+    block(p, `b${art.querySelectorAll(".b").length}`, line, look.bold);
     art.append(p);
   }
   // 没有标记的图片（小红书的图片，或者旧版收藏的知乎图片）放在正文后面
@@ -737,13 +895,241 @@ function show(id) {
         note.shownTexts = dropRepeatedHeads(note.texts.map(ocrText));
         const old = pics[i].parentNode;
         old.replaceWith(figure(note, i, pics[i]));
+        drawMarks();
       },
     );
   }
   const comments = commentsBlock(note, true);
   if (comments) art.append(comments);
+  art.querySelectorAll(".comments .txt").forEach((e, i) => block(e, `c${i}`, e.textContent));
+  drawMarks();
   window.scrollTo(0, 0);
 }
+
+// ---------- 加粗、小标题、划线 ----------
+// 页面上能划线的每一段（正文的一段、图上的一行字、一条评论）都用 block 登记：
+//   at    这一段的编号：b3 = 正文第 4 段，t0-2 = 第 1 张图上的第 3 行，t0 = 第 1 张图上的字（知乎），c5 = 第 6 条评论
+//   text  这一段的字；bold  加粗的范围 [[从第几个字, 到第几个字], …]
+function block(el, at, text, bold = []) {
+  el.dataset.at = at;
+  Object.assign(el, { plain: text, bold, marks: [] });
+  paint(el);
+}
+// 把一段画出来：在加粗和划线的开头、结尾处切开，每一小截一个 span
+function paint(el) {
+  const inside = (list, i) => list.find(([from, to]) => from <= i && i < to);
+  const cuts = [...new Set([0, el.plain.length, ...el.bold.flat(), ...el.marks.flatMap((m) => [m[0], m[1]])])].sort((x, y) => x - y);
+  el.replaceChildren(...cuts.slice(0, -1).map((from, n) => {
+    const text = el.plain.slice(from, cuts[n + 1]);
+    const mark = inside(el.marks, from), bold = inside(el.bold, from);
+    if (!mark && !bold) return document.createTextNode(text);
+    const span = document.createElement("span");
+    span.textContent = text;
+    if (bold) span.style.fontWeight = 600;
+    if (mark) { span.className = "mark"; span.dataset.id = mark[2]; }
+    return span;
+  }));
+}
+// 正文的一段 line 里哪些字加粗、是不是小标题。styles 是还没用到的小标题和加粗，按文章里的先后排，用掉的从里面拿走
+function stylesOf(line, styles) {
+  const bold = [];
+  let from = 0;
+  while (styles.length) {
+    // 往后看 5 项：有一项在页面上找不到（例如里面是公式）时，不耽误后面的
+    const n = styles.slice(0, 5).findIndex((s) => (s.h ? line === s.text : line.indexOf(s.text, from) >= 0));
+    if (n < 0) break;
+    const s = styles[n];
+    styles.splice(0, n + 1);
+    if (s.h) return { h: true, bold };
+    const at = line.indexOf(s.text, from);
+    from = at + s.text.length;
+    bold.push([at, from]);
+  }
+  return { h: false, bold };
+}
+// 把这条帖子的划线画到页面上。划线记的那一段对不上那几个字了（例如图片重新识别过）→ 在别的段里找同样的字；找不到 → 不画，记录留着
+function drawMarks() {
+  const note = notes.find((n) => n.id === current);
+  const blocks = [...art.querySelectorAll("[data-at]")];
+  const now = new Map(blocks.map((el) => [el, []]));
+  for (const m of (note && note.marks) || []) {
+    const el = blocks.find((e) => e.dataset.at === m.at);
+    if (el && el.plain.slice(m.start, m.end) === m.text) { now.get(el).push([m.start, m.end, m.id]); continue; }
+    const other = blocks.find((e) => e.plain.includes(m.text));
+    if (other) now.get(other).push([other.plain.indexOf(m.text), other.plain.indexOf(m.text) + m.text.length, m.id]);
+  }
+  for (const [el, marks] of now) {
+    if (JSON.stringify(marks) === JSON.stringify(el.marks)) continue;  // 没变的不重画，免得打断正在选的字
+    el.marks = marks;
+    paint(el);
+  }
+}
+async function saveMarks(marks) {
+  const note = notes.find((n) => n.id === current), before = note.marks;
+  note.marks = marks;
+  drawMarks();
+  try {
+    await send("POST", `/api/marks/${note.id}`, { marks });
+  } catch (error) {
+    note.marks = before;
+    drawMarks();
+    alertLine("划线没存上：" + error.message);
+  }
+}
+// 底部显示一句话，没有撤销可点
+function alertLine(text) {
+  showUndo(text, { undo: () => {} });
+}
+
+// 选中正文、图上的字或评论 → 出现"划线"按钮；选中的字已经全划过 → 按钮是"取消划线"。点一下划好的线 → 也出现"取消划线"
+//   电脑上按钮在选中的字下面；手机上在屏幕底部，不和系统自己的"拷贝"菜单叠在一起
+const pill = document.getElementById("pill");
+let pillDo = null;  // 点按钮做什么
+function showPill(text, act, x, y) {
+  pill.textContent = text;
+  pillDo = act;
+  pill.className = "show";
+  const touch = matchMedia("(pointer:coarse)").matches && x === null;
+  pill.style.left = (touch ? (innerWidth - pill.offsetWidth) / 2 : Math.max(8, Math.min(x - pill.offsetWidth / 2, innerWidth - pill.offsetWidth - 8))) + "px";
+  pill.style.top = (touch ? innerHeight - pill.offsetHeight - 40 : Math.min(y + 10, innerHeight - pill.offsetHeight - 8)) + "px";
+}
+function closePill() { pill.className = ""; pillDo = null; }
+// 选中的字落在哪几段里：[{ el, start, end }]
+function selectedParts() {
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return [];
+  const range = sel.getRangeAt(0);
+  const offset = (el, node, at) => { const r = document.createRange(); r.selectNodeContents(el); r.setEnd(node, at); return r.toString().length; };
+  return [...art.querySelectorAll("[data-at]")].filter((el) => range.intersectsNode(el)).map((el) => ({
+    el,
+    start: el.contains(range.startContainer) ? offset(el, range.startContainer, range.startOffset) : 0,
+    end: el.contains(range.endContainer) ? offset(el, range.endContainer, range.endOffset) : el.plain.length,
+  })).filter((p) => textIn(p).trim());
+}
+const textIn = (p) => p.el.plain.slice(p.start, p.end);
+const marksNow = () => notes.find((n) => n.id === current).marks || [];
+const unmark = (ids) => saveMarks(marksNow().filter((m) => !ids.includes(m.id)));
+// 划线：和以前划的线重叠时，合成一条
+function mark(parts) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  let marks = marksNow().map((m) => ({ ...m }));
+  const add = parts.map((p) => ({ id, at: p.el.dataset.at, start: p.start, end: p.end }));
+  const touches = (a, m) => a.at === m.at && a.start <= m.end && m.start <= a.end;
+  const joined = new Set(marks.filter((m) => add.some((a) => touches(a, m))).map((m) => m.id));
+  for (const m of marks) if (joined.has(m.id)) m.id = id;
+  for (const a of add) {
+    for (const m of marks.filter((m) => touches(a, m))) { a.start = Math.min(a.start, m.start); a.end = Math.max(a.end, m.end); }
+    marks = marks.filter((m) => !touches(a, m));
+    marks.push({ ...a, text: art.querySelector(`[data-at="${a.at}"]`).plain.slice(a.start, a.end) });
+  }
+  return saveMarks(marks);
+}
+let selecting = 0, mouseDown = false;
+function onSelect() {
+  clearTimeout(selecting);
+  selecting = setTimeout(() => {
+    if (mouseDown) return;  // 还在拖着选，松开鼠标再说
+    const parts = selectedParts();
+    if (!parts.length) { if (pill.dataset.for === "sel") closePill(); return; }
+    const covering = parts.map((p) => p.el.marks.find((m) => m[0] <= p.start && p.end <= m[1]));
+    const rects = [...getSelection().getRangeAt(0).getClientRects()];
+    const last = rects[rects.length - 1] || { right: 0, bottom: 0 };
+    const touch = matchMedia("(pointer:coarse)").matches;
+    pill.dataset.for = "sel";
+    if (covering.every(Boolean)) showPill("取消划线", () => unmark(covering.map((m) => m[2])), touch ? null : last.right, last.bottom);
+    else showPill("划线", () => mark(parts), touch ? null : last.right, last.bottom);
+  }, 200);
+}
+document.addEventListener("selectionchange", onSelect);
+document.addEventListener("pointerdown", (e) => {
+  if (e.target === pill) return;
+  if (e.pointerType === "mouse") mouseDown = true;
+  if (pill.dataset.for === "tap" || e.pointerType === "mouse") closePill();
+});
+document.addEventListener("pointerup", () => { if (mouseDown) { mouseDown = false; onSelect(); } });
+document.addEventListener("scroll", () => { if (pill.dataset.for === "tap" || !matchMedia("(pointer:coarse)").matches) closePill(); });
+art.addEventListener("click", (e) => {
+  const line = e.target.closest(".mark");
+  if (!line || !getSelection().isCollapsed) return;
+  pill.dataset.for = "tap";
+  showPill("取消划线", () => unmark([line.dataset.id]), e.clientX, e.clientY);
+});
+// 手指一按下就做：等到松手时，iPhone 已经把选中的字取消了。按钮晚一点再收起，免得松手时点到它下面的字
+pill.onmousedown = (e) => e.preventDefault();
+pill.onpointerdown = (e) => {
+  e.preventDefault();
+  const act = pillDo;
+  if (!act) return;
+  pillDo = null;
+  pill.dataset.for = "";
+  act();
+  getSelection().removeAllRanges();
+  setTimeout(() => { if (!pillDo) closePill(); }, 300);
+};
+
+// ---------- 字号和字体 ----------
+// 点顶栏的 Aa 弹出：小一点的 A、大一点的 A、三种字体。点了马上变，存在 /api/settings（Mac 和 iPhone 各存各的），下次打开还是这样
+const typeBox = document.getElementById("type");
+const FONTS = {
+  hei: ["黑体", "var(--ui)"],
+  song: ["宋体", '"Songti SC","xhs-song",serif'],
+  kai: ["楷体", '"Kaiti SC","STKaiti","xhs-kai",serif'],
+};
+let typeface = { font: "", size: 0 };
+// 网页自带的宋体和楷体（xhs_ocr/static/fonts）：用到时才加载
+function loadFonts() {
+  if (document.getElementById("fonts")) return;
+  const link = Object.assign(document.createElement("link"), { id: "fonts", rel: "stylesheet", href: "/fonts/fonts.css" });
+  document.head.append(link);
+}
+function useType() {
+  if (typeface.font === "song" || typeface.font === "kai") loadFonts();
+  const style = document.documentElement.style;
+  typeface.font in FONTS ? style.setProperty("--read", FONTS[typeface.font][1]) : style.removeProperty("--read");
+  typeface.size ? style.setProperty("--fs", typeface.size + "px") : style.removeProperty("--fs");
+}
+function setType(change) {
+  Object.assign(typeface, change);
+  useType();
+  drawType();
+  send("POST", "/api/settings", change).catch((error) => alertLine("没存上：" + error.message));
+}
+function drawType() {
+  loadFonts();
+  const size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs"));
+  const font = typeface.font || (narrow.matches ? "hei" : "song");
+  typeBox.innerHTML = "<div></div><div></div>";
+  const add = (row, text, title, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.title = title;
+    b.onclick = onClick;
+    typeBox.children[row].append(b);
+    return b;
+  };
+  const less = add(0, "A", "小一点", () => setType({ size: Math.ceil(size) - 1 }));
+  less.style.fontSize = "14px";
+  less.disabled = size <= 14;
+  const more = add(0, "A", "大一点", () => setType({ size: Math.floor(size) + 1 }));
+  more.style.fontSize = "23px";
+  more.disabled = size >= 26;
+  for (const [key, [name, family]] of Object.entries(FONTS)) {
+    const b = add(1, name, name, () => setType({ font: key }));
+    b.style.fontFamily = family;
+    b.className = key === font ? "on" : "";
+  }
+}
+function openType(b) {
+  if (typeBox.className) return closeType();
+  drawType();
+  typeBox.className = "show";
+  const r = b.getBoundingClientRect();
+  typeBox.style.left = Math.max(8, Math.min(r.left + r.width / 2 - typeBox.offsetWidth / 2, innerWidth - typeBox.offsetWidth - 8)) + "px";
+  typeBox.style.top = r.bottom + 6 + "px";
+}
+function closeType() { typeBox.className = ""; }
+document.addEventListener("pointerdown", (e) => { if (!typeBox.contains(e.target) && !e.target.closest(".typeBtn")) closeType(); });
 
 async function loadFolders() {
   folderNames = (await (await fetch("/api/folders")).json()).folders;
@@ -754,12 +1140,16 @@ async function loadFolders() {
 
 // 读出最新的收藏。右边正在看的帖子还在 → 右边不动，只更新左边的列表；不在了（取消收藏了）→ 右边换成第一条
 async function load() {
-  notes = await (await fetch("/api/library")).json();
+  const [list, settings] = await Promise.all(["/api/library", "/api/settings"].map(async (url) => (await fetch(url)).json()));
+  notes = list;
+  typeface = { font: settings.font, size: settings.size };
+  useType();
   // 刚取消收藏、还在等撤销的帖子，服务器上还没删，读回来时不显示
   if (pending) notes = notes.filter((n) => !pending.removed.some((r) => r.note.id === n.id));
   await loadFolders();
   drawTabs();
   if (!current || !notes.some((n) => n.id === current)) show(notes[0] && notes[0].id);
+  else drawMarks();  // 别的设备上划的线
   window.__libraryCount = notes.length;  // GitHub Actions 自动测试读它
 }
 

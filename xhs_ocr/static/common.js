@@ -15,6 +15,7 @@ const ICON = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  more: '<svg viewBox="0 0 24 24" class="dots"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
   person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
 };
 
@@ -268,11 +269,14 @@ function commentsBlock(note, open) {
     div.className = isReply ? "cm reply" : "cm";
     const who = document.createElement("div");
     who.className = "who";
-    who.textContent = commentLine(c, isReply);
+    who.textContent = isReply && c.replyTo ? `${c.author} 回复 ${c.replyTo}` : c.author;
     const text = document.createElement("div");
     text.className = "txt";
     text.textContent = c.text;
-    div.append(who, text);
+    const meta = document.createElement("div");
+    meta.className = "when";
+    meta.textContent = [c.time, (c.ip || "").replace("IP 属地", ""), c.likes ? `赞 ${c.likes}` : ""].filter(Boolean).join(" · ");
+    div.append(who, text, meta);
     return div;
   };
   for (const c of note.comments) {

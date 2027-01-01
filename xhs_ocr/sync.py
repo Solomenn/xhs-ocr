@@ -311,6 +311,20 @@ def merge_layout(mine: dict, theirs: dict, last: dict) -> dict:
     return {"folders": folders, "of": of, "order": order}
 
 
+async def all_marks(remote: Remote, note_id: str) -> list[dict]:
+    """这条帖子两边的划线合在一起（一样的只留一份）。"""
+    theirs = (await remote("GET", f"/api/sync/note/{note_id}")).json()
+    marks = list((server.saved_record(note_id) or {}).get("marks", []))
+    return marks + [m for m in theirs.get("marks", []) if m not in marks]
+
+
+def add_marks(note_id: str, marks: list[dict] | None) -> None:
+    """把合在一起的划线写进 Mac 上的这条帖子；marks 是 None（不是两边都改过），或者和现在的一样 → 不动。"""
+    record = server.saved_record(note_id)
+    if marks and record and record.get("marks", []) != marks:
+        server.write_record(note_id, record | {"marks": marks})
+
+
 async def sync_once(session: AsyncSession) -> bool:
     """同步一次，返回 Mac 上的收藏有没有因此变动。"""
     config = read_config()
@@ -340,6 +354,7 @@ async def sync_once(session: AsyncSession) -> bool:
     try:
         for n, (note_id, mine, theirs, before) in enumerate(todo, 1):
             STATUS.update(state="syncing", text=f"{n}/{len(todo)}")
+            both = None
             if mine and theirs:
                 # 两边都有但不一样：只有一边改过 → 用改过的那边；两边都改过 → 用后收藏的，同时收藏的用识别出文字多的
                 if theirs["hash"] == before:
@@ -348,6 +363,7 @@ async def sync_once(session: AsyncSession) -> bool:
                     use_mine = False
                 else:
                     use_mine = (mine["saved_at"], mine["texts"]) >= (theirs["saved_at"], theirs["texts"])
+                    both = await all_marks(remote, note_id)  # 两边各划了线 → 两边的划线都留下
                 action = "upload" if use_mine else "download"
             elif mine:
                 action = "delete here" if mine["hash"] == before else "upload"
@@ -355,11 +371,13 @@ async def sync_once(session: AsyncSession) -> bool:
                 action = "delete there" if theirs["hash"] == before else "download"
 
             if action == "upload":
+                add_marks(note_id, both)
                 if result := await upload(remote, note_id, theirs):
                     last[note_id] = result
             elif action == "download":
                 if result := await download(remote, note_id, theirs, mine):
                     last[note_id] = result
+                    add_marks(note_id, both)  # 比服务器上多了划线的话，下一次同步传上去
                     changed = True
             elif action == "delete here":
                 if same_hash(note_id, mine["hash"]):

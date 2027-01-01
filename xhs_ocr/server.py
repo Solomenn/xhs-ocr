@@ -63,6 +63,7 @@ from pathlib import Path
 from curl_cffi.requests import AsyncSession
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -297,6 +298,9 @@ async def motion_css():
     return FileResponse(STATIC / "motion.css", media_type="text/css", headers=NO_CACHE)
 
 
+app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"))
+
+
 # iPhone "添加到主屏幕" 用的图标和说明
 @app.get("/icon.png")
 async def icon():
@@ -357,6 +361,11 @@ async def note(request: NoteRequest):
             cache.pop(oldest, None)
 
     saved = (LIBRARY / note_id / "note.json").exists()
+    # 以前收藏的知乎帖子没有存小标题和加粗：重新读到它时补进收藏里（正文没变过才补）
+    if saved and data.get("styles"):
+        record = saved_record(note_id)
+        if record and not record.get("styles") and record["desc"] == data["desc"]:
+            write_record(note_id, record | {"styles": data["styles"]})
     # 设置里开了"读取后自动收藏"（见下面的 read_settings）：
     #   这条还没收藏 → 马上收藏，放进"未分类"
     #   已经收藏过   → 不动，还在原来的文件夹里
@@ -434,6 +443,7 @@ class PhonePage(BaseModel):
     title: str = ""
     author: str = ""
     text: str
+    styles: list[dict] = []
     images: list[str] = []
     comments: list[dict] = []
     commentsTotal: int = 0
@@ -509,6 +519,7 @@ async def read_zhihu(link: str) -> dict:
         "link": url,
         "title": result.get("title") or "",
         "desc": result.get("text") or "",
+        "styles": result.get("styles") or [],  # 正文里的小标题和加粗，见 xhs_ocr/zhihu_extract.js 开头的注释
         "tags": "",
         "author": result.get("author") or "",
         "type": "回答" if "answer" in note_id else "文章",
@@ -746,7 +757,8 @@ async def save(note_id: str):
     library_dir(note_id).mkdir(parents=True, exist_ok=True)
     saved_at = time.strftime("%Y-%m-%d %H:%M")
     images = [{"file": None, "text": TEXTS[note_id].get(i)} for i in range(len(IMAGES[note_id]))]
-    write_record(note_id, NOTES[note_id] | {"saved_at": saved_at, "images": images})
+    marks = (saved_record(note_id) or {}).get("marks", [])  # 已经收藏过的重新收藏一次，划线留着
+    write_record(note_id, NOTES[note_id] | {"saved_at": saved_at, "images": images, "marks": marks})
     task = asyncio.create_task(finish_save(note_id, list(DOWNLOADS[note_id])), name=note_id)
     SAVES.add(task)
     task.add_done_callback(SAVES.discard)
@@ -811,6 +823,23 @@ async def library():
     position = {note_id: i for i, note_id in enumerate(order)}
     notes.sort(key=lambda r: (r["id"] in position, position.get(r["id"], 0)))
     return notes
+
+
+class MarksRequest(BaseModel):
+    marks: list[dict]
+
+
+@app.post("/api/marks/{note_id}")
+async def save_marks(note_id: str, request: MarksRequest):
+    """存一条收藏的划线，写进 note.json（所以会和图片、文字一起同步）。传入的是这条帖子的全部划线，每一项：
+    {"id": 划线的编号, "at": 哪一段, "start": 从第几个字, "end": 到第几个字, "text": 划住的字}
+    一次划了两段 → 两项，id 相同；"at" 怎么写见 xhs_ocr/static/library.html 的 paint
+    """
+    record = saved_record(note_id)
+    if record is None:
+        raise HTTPException(404, "没有收藏这条帖子")
+    write_record(note_id, record | {"marks": request.marks})
+    return {"saved": True}
 
 
 # 手动排的顺序：主界面左边列表里拖动帖子以后，页面把整张列表的帖子 ID 按新顺序发过来，存在这个文件里
@@ -890,6 +919,7 @@ def check_folder_name(name: str, folders: list[str]) -> str:
 class FolderRequest(BaseModel):
     name: str
     ids: list[str] = []  # 建文件夹时顺便移进去的帖子 ID（在主界面里先多选、再新建文件夹）
+    index: int | None = None  # 排在第几个；不传 → 排在最后。撤销删除文件夹时用，放回原来的位置
 
 
 class RenameRequest(BaseModel):
@@ -913,7 +943,7 @@ async def create_folder(request: FolderRequest):
     """新建文件夹；传了 ids 的话，把这些帖子移进新文件夹。"""
     data = read_folders()
     name = check_folder_name(request.name, data["folders"])
-    data["folders"].append(name)
+    data["folders"].insert(len(data["folders"]) if request.index is None else request.index, name)
     for note_id in request.ids:
         data["of"][note_id] = name
     write_folders(data)
@@ -960,13 +990,15 @@ async def move_to_folder(request: MoveRequest):
 
 
 # ---------- 设置 ----------
-# 存在 SETTINGS_FILE 里，现在只有一项：
+# 存在 SETTINGS_FILE 里，不同步，Mac 和 iPhone 各用各的：
+#   font       主界面正文的字体："hei" 黑体、"song" 宋体、"kai" 楷体；空字符串 → 手机黑体，电脑宋体（默认）
+#   size       主界面正文的字号（像素）；0 → 手机 17，电脑 17.5（默认）
 #   auto_save  读取一条帖子以后要不要自动收藏
 #              True  → 自动收藏，放进"未分类"
 #              False → 不收藏，点星星才收藏（默认）
-# Mac 上在菜单栏图标的右键菜单里改（xhs_ocr/menubar.py 直接调用 read_settings / write_settings）
+# auto_save 在 Mac 上从菜单栏图标的右键菜单里改（xhs_ocr/menubar.py 直接调用 read_settings / write_settings）
 SETTINGS_FILE = LIBRARY / "settings.json"
-DEFAULT_SETTINGS = {"auto_save": False}
+DEFAULT_SETTINGS = {"auto_save": False, "font": "", "size": 0}
 
 
 def read_settings() -> dict:

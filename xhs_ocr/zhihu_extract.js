@@ -5,7 +5,8 @@
 //                        这段话不会自己变成正文，所以不用再等
 //   {"state": "loading"} 页面还没加载出正文（例如知乎的反爬检查还在跑），过一秒再试
 //   {"state": "loading"} 正文出来了，评论还在读（见下面的 loadComments），过一秒再试
-//   {"state": "ok", "title", "author", "text", "images", "comments", "commentsTotal", "commentsError"}
+//   {"state": "ok", "title", "author", "text", "styles", "images", "comments", "commentsTotal", "commentsError"}
+// styles 是正文里的小标题和加粗，按先后排：[{ "h": true, "text": "小标题这一行" }, { "h": false, "text": "加粗的几个字" }, …]，主界面按它画
 // text 里每张图片原来所在的位置放一行标记 [[图片1]]、[[图片2]]……，数字是这张图片在 images 里的序号（从 1 开始），
 // 主界面按这个标记把图片放回原文里的位置。例子："……如下图。\n\n[[图片1]]\n\n论文的图3b\n\n……"
 // comments 是这篇回答或文章下的评论，样子见 loadComments 的注释。
@@ -182,5 +183,11 @@ function textOf(root) {
   }
   const text = drawn ? content.innerText.trim() : textOf(content);
   markers.forEach((m) => m.remove());
-  return JSON.stringify({ state: "ok", title: title || "", author: author || "", text, images, comments, commentsTotal, commentsError });
+  const styles = [];
+  for (const e of content.querySelectorAll("h1, h2, h3, h4, h5, h6, b, strong")) {
+    const h = /^H/.test(e.tagName);
+    if (!h && e.parentElement.closest("h1, h2, h3, h4, h5, h6, b, strong")) continue;  // 外面一层已经算过了
+    for (const line of textOf(e).split("\n")) if (line.trim()) styles.push({ h, text: line.trim() });
+  }
+  return JSON.stringify({ state: "ok", title: title || "", author: author || "", text, styles, images, comments, commentsTotal, commentsError });
 })()
