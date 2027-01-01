@@ -35,6 +35,7 @@ POST   /login              检查密码，对了就发一个保存一年的登�
 
 服务器上登录知乎（Mac 上没有这几个地址）
 POST   /api/zhihu-page     收下 iPhone 读好的一条知乎帖子（见 PHONE_PAGES）
+GET    /api/zhihu-ready    iPhone 读好这条知乎帖子没有
 GET    /iphone             在 iPhone 上安装"图文提取"脚本的说明
 GET    /zhihu/login        扫码登录页面
 GET    /zhihu/login.png    知乎登录页的截图，里面有二维码
@@ -451,7 +452,8 @@ async def read_xhs(link: str) -> dict:
 #   1. iPhone 上打开手机端：Scriptable 运行 static/iphone-run.js，它打开的页面和电脑端一样
 #   2. 页面里贴了知乎链接，/api/note 返回 zhihu_phone，页面把链接交给 iphone-run.js
 #   3. iphone-run.js 在后台打开这个链接，执行 zhihu_extract.js，把读到的内容发到 POST /api/zhihu-page，存进 PHONE_PAGES
-#   4. 页面再调用一次 /api/note，read_zhihu 看到 PHONE_PAGES 里有这条，就用它
+#      正文读到了先发一次，评论读完再发一次完整的，所以不用等评论就能看正文
+#   4. 页面每秒问一次 /api/zhihu-ready，正文到了就再调用一次 /api/note，read_zhihu 看到 PHONE_PAGES 里有这条，就用它
 PHONE_PAGES: dict[str, dict] = {}
 
 
@@ -465,6 +467,7 @@ class PhonePage(BaseModel):
     comments: list[dict] = []
     commentsTotal: int = 0
     commentsError: str = ""
+    commentsPending: bool = False  # True = 正文先到了，评论还在读，读完会再发一次完整的
 
 
 class PhonePageRequest(BaseModel):
@@ -481,13 +484,42 @@ async def check_password(password: str) -> None:
 
 class PhonePassword(BaseModel):
     password: str
+    link: str = ""
 
 
 @app.post("/api/phone-password")
 async def phone_password(request: PhonePassword):
-    """手机端打开页面之前，先问密码对不对：对 → 200，不对 → 401。"""
+    """手机端打开页面之前，先问密码对不对：对 → 200，不对 → 401。
+    传了 link（知乎链接）→ 返回的 have 是这条有没有完整读过：读过就不用 iPhone 再读一遍
+    """
     await check_password(request.password)
-    return {"ok": True}
+    page = phone_page(request.link)
+    return {"ok": True, "have": bool(page) and not page["commentsPending"] and not page["commentsError"]}
+
+
+def phone_page(link: str) -> dict | None:
+    """iPhone 交来的这条知乎帖子（PHONE_PAGES）；还没有，或者 link 不是知乎帖子的链接 → None。"""
+    try:
+        return PHONE_PAGES.get(zhihu_id(link)[0])
+    except HTTPException:
+        return None
+
+
+@app.get("/api/zhihu-ready")
+async def zhihu_ready(link: str):
+    """网页在等 iPhone 读知乎时，每秒问一次：
+    body      正文到了没有，到了网页就显示出来
+    comments  评论：还没读完 → null；读完了 → {"comments", "comments_total", "comments_error"}
+    """
+    page = phone_page(link)
+    ready = page and not page["commentsPending"]
+    return {"body": bool(page), "comments": phone_comments(page) if ready else None}
+
+
+def phone_comments(page: dict) -> dict:
+    return {
+        "comments": page["comments"], "comments_total": page["commentsTotal"], "comments_error": page["commentsError"],
+    }  # fmt: skip
 
 
 @app.post("/api/zhihu-page")
@@ -499,6 +531,14 @@ async def zhihu_page(request: PhonePageRequest):
     PHONE_PAGES[note_id] = {"state": "ok"} | request.page.model_dump()
     while len(PHONE_PAGES) > KEEP_NOTES:
         PHONE_PAGES.pop(next(iter(PHONE_PAGES)))
+    # 评论比正文晚到：这条已经显示或者收藏了 → 把评论补进去
+    if not request.page.commentsPending:
+        comments = phone_comments(PHONE_PAGES[note_id])
+        if note_id in NOTES:
+            NOTES[note_id] |= comments | {"comments_pending": False}
+        record = saved_record(note_id)
+        if record and not record.get("comments") and comments["comments"]:
+            write_record(note_id, record | comments)
     return {"id": note_id}
 
 
@@ -546,6 +586,7 @@ async def read_zhihu(link: str) -> dict:
         "comments": result.get("comments") or [],
         "comments_total": result.get("commentsTotal") or 0,
         "comments_error": result.get("commentsError") or "",
+        "comments_pending": bool(result.get("commentsPending")),
     }
 
 
@@ -776,7 +817,8 @@ async def save(note_id: str):
     saved_at = time.strftime("%Y-%m-%d %H:%M")
     images = [{"file": None, "text": TEXTS[note_id].get(i)} for i in range(len(IMAGES[note_id]))]
     marks = (saved_record(note_id) or {}).get("marks", [])  # 已经收藏过的重新收藏一次，高亮留着
-    write_record(note_id, NOTES[note_id] | {"saved_at": saved_at, "images": images, "marks": marks})
+    note = {k: v for k, v in NOTES[note_id].items() if k != "comments_pending"}
+    write_record(note_id, note | {"saved_at": saved_at, "images": images, "marks": marks})
     task = asyncio.create_task(finish_save(note_id, list(DOWNLOADS[note_id])), name=note_id)
     SAVES.add(task)
     task.add_done_callback(SAVES.discard)

@@ -4,7 +4,9 @@
 //                        知乎拒绝了这次访问：页面上没有文章，只有一段 {"error":{"message":"您当前请求存在异常，暂时限制本次访问……","code":40362}}，
 //                        这段话不会自己变成正文，所以不用再等
 //   {"state": "loading"} 页面还没加载出正文（例如知乎的反爬检查还在跑），过一秒再试
-//   {"state": "loading"} 正文出来了，评论还在读（见下面的 loadComments），过一秒再试
+//   {"state": "loading", "partial": {...}}
+//                        正文出来了，评论还在读（见下面的 loadComments），过一秒再试。partial 和下面的 "ok" 一样，只是没有评论，
+//                        只在第一次给；iPhone 用它先显示正文，Mac 不用它
 //   {"state": "ok", "title", "author", "avatar"（作者头像的网址）, "text", "styles", "images", "comments", "commentsTotal", "commentsError"}
 // styles 是正文里的小标题和加粗，按先后排：[{ "h": true, "text": "小标题这一行" }, { "h": false, "text": "加粗的几个字" }, …]，主界面按它画
 // text 里每张图片原来所在的位置放一行标记 [[图片1]]、[[图片2]]……，数字是这张图片在 images 里的序号（从 1 开始），
@@ -168,8 +170,9 @@ function textOf(root) {
     window.__xhsComments = { done: false };
     loadComments(`${isArticle ? "articles" : "answers"}/${id}`).then((r) => { window.__xhsComments = { done: true, ...r }; });
   }
-  if (!window.__xhsComments.done) return JSON.stringify({ state: "loading" });
-  const { list: comments, total: commentsTotal, error: commentsError } = window.__xhsComments;
+  const { done, given, list: comments = [], total: commentsTotal = 0, error: commentsError = "" } = window.__xhsComments;
+  if (!done && given) return JSON.stringify({ state: "loading" });
+  window.__xhsComments.given = true;
   // 图片地址：原图在 data-original，其次 data-actualsrc，最后才是 src；跳过公式图片和 data: 开头的占位图
   // 每收下一张图片，就在它前面临时插一段文字"[[图片 序号]]"，读完正文再删掉这些临时插的段落
   const images = [];
@@ -192,5 +195,8 @@ function textOf(root) {
     if (!h && e.parentElement.closest("h1, h2, h3, h4, h5, h6, b, strong")) continue;  // 外面一层已经算过了
     for (const line of textOf(e).split("\n")) if (line.trim()) styles.push({ h, text: line.trim() });
   }
-  return JSON.stringify({ state: "ok", title: title || "", author: author || "", avatar, text, styles, images, comments, commentsTotal, commentsError });
+  const page = {
+    state: "ok", title: title || "", author: author || "", avatar, text, styles, images, comments, commentsTotal, commentsError,
+  };
+  return JSON.stringify(done ? page : { state: "loading", partial: { ...page, commentsPending: true } });
 })()

@@ -18,6 +18,7 @@
   button.go { width: 44px; height: 42px; background: var(--accent); color: #fff; border-radius: 12px; }
   button.go:hover { filter: brightness(1.08); background: var(--accent); color: #fff; }
   .status a { color: var(--muted); }
+  .status .spin { display: inline-block; vertical-align: -4px; margin-right: 8px; }
   /* 手机上输入框里右边的粘贴图标 */
   .linkbox { position: relative; flex: 1; min-width: 0; display: flex; }
   .linkbox input { width: 100%; }
@@ -91,9 +92,10 @@ function showLogin(message) {
 }
 
 // 知乎帖子要由 iPhone 来读（服务器会被知乎拒绝），分三种情况：
-//   这个页面开在 Scriptable 的窗口里（手机端，地址带着 app=1 打开） → 把链接交给 static/iphone-run.js，它在后台读完，调用 phoneDone，这里自动显示
+//   这个页面开在 Scriptable 的窗口里（手机端，地址带着 app=1 打开） → 把链接交给 static/iphone-run.js，它在后台读
 //   这个页面开在 iPhone 的浏览器（Safari、Edge……）或主屏幕图标里 → 自动跳到 Scriptable，由它打开手机端并读这条链接
 //   在电脑的浏览器里 → 只写明原因
+// 前两种情况，页面都每秒问一次服务器读好没有（waitForPhone），正文一到就自动显示，不用再点
 // inPhoneApp 存在 sessionStorage 里：去收藏页再回来，仍然知道自己在 Scriptable 的窗口里
 const params = new URLSearchParams(location.search);
 let inPhoneApp = params.has("app");
@@ -112,6 +114,8 @@ function readOnPhone(link) {
   if (inPhoneApp) {
     window.phoneWanted = (link.match(/https?:\/\/[^\s，。】]+/) || [link])[0];
     setStatus("正在读取知乎…");
+    statusEl.prepend(Object.assign(document.createElement("span"), { className: "spin" }));
+    waitForPhone(link);
     return;
   }
   window.__state = "login";
@@ -126,6 +130,38 @@ function readOnPhone(link) {
     statusEl.append(document.createElement("br"), a);
   }
   location.href = url;
+  waitForPhone(link);
+}
+// 每秒问一次服务器，iPhone 把这条的正文交来了没有：
+//   交来了 → 重新提取，正文显示出来
+//   等的时候又开始提取别的链接、或者 iPhone 说读不了（phoneDone） → 不再问
+//   2 分钟还没有 → 写明没读到，点箭头可以再试
+async function waitForPhone(link) {
+  const myRun = run;
+  const ready = await askPhone(link, 120, () => myRun === run, (r) => r.body);
+  if (myRun !== run) return;
+  if (ready) return extract();
+  window.__state = "error";
+  setStatus("还没读到这条知乎，点右边的箭头再试一次。", true);
+}
+// 正文先显示了、评论还在读时：读完把"正在读评论…"换成评论
+async function waitForComments(note, link, myRun) {
+  const ready = await askPhone(link, 60, () => myRun === run, (r) => r.comments);
+  if (myRun !== run) return;
+  Object.assign(note, { comments_pending: false }, ready ? ready.comments : { comments_error: "读得太久，没读完" });
+  const line = result.querySelector(".comments.none");
+  const block = commentsBlock(note, false);
+  if (line) block ? line.replaceWith(block) : line.parentNode.remove();
+}
+async function askPhone(link, seconds, alive, good) {
+  for (let i = 0; i < seconds && alive(); i++) {
+    try {
+      const ready = await (await fetch("/api/zhihu-ready?link=" + encodeURIComponent(link))).json();
+      if (good(ready)) return ready;
+    } catch { /* 刚切回这个页面时可能还没连上网，下一秒再问 */ }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return null;
 }
 // 手机上怎么拿到剪贴板里的链接：
 //   在 Scriptable 的窗口里 → 页面写 window.phoneAsk，iphone-run.js 看到后读剪贴板，调用 fromPhoneClipboard(链接)
@@ -151,10 +187,10 @@ if (inPhoneApp || onIPhone) {
 }
 if (inPhoneApp) document.addEventListener("visibilitychange", () => { if (!document.hidden) window.phoneAsk = "new"; });
 
-// iphone-run.js 读完以后调用：problem 是空字符串 → 服务器已经收下，重新提取就能显示；不是空的 → 显示原因
+// iphone-run.js 没读成时调用，problem 是原因
 window.phoneDone = (problem) => {
   if (input.value.trim() !== phoneLink) return;  // 等的时候用户又贴了别的链接：不打断它
-  if (!problem) return extract();
+  run++;  // 让 waitForPhone 停下
   window.__state = "error";
   setStatus(problem, true);
 };
@@ -198,6 +234,7 @@ async function extract() {
   const view = renderNote(result, note, [starButton(note)]);
   window.allText = view.allText;
   window.__readSeconds = (performance.now() - began) / 1000;  // GitHub Actions 自动测试读它：从输入链接到显示正文用了几秒
+  if (note.comments_pending) waitForComments(note, link, myRun);
   if (note.saved) tell({ action: "library-changed" });  // 开了"读取后自动收藏"时，这条已经收藏好了
   if (note.images.length === 0) {
     window.__state = "done";

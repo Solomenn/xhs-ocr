@@ -265,9 +265,13 @@ function avatar(name, url) {
 function commentsBlock(note, open) {
   if (note.source !== "zhihu") return null;
   if (!note.comments || !note.comments.length) {
-    if (!note.comments_error) return null;
+    if (!note.comments_error && !note.comments_pending) return null;
     const line = document.createElement("div");
     line.className = "comments none";
+    if (note.comments_pending) {
+      line.textContent = "正在读评论…";
+      return line;
+    }
     line.textContent = `评论没读到：${note.comments_error}。` + (native && note.comments_error.includes("登录") ? "右键点菜单栏图标，选「知乎」登录后重新读取。" : "");
     return line;
   }
