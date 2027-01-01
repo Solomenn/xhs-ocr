@@ -260,7 +260,7 @@ async def login(request: Request):
     target = form.get("next", ["/"])[0]
     if not target.startswith("/") or target.startswith("//"):  # 只允许跳回本站的地址
         target = "/"
-    if not hmac.compare_digest(password, PASSWORD):
+    if not hmac.compare_digest(password.encode(), PASSWORD.encode()):
         await asyncio.sleep(1)  # 输错密码时等一秒，防止别人连续猜
         return RedirectResponse("/login?error=1&next=" + urllib.parse.quote(target, safe=""), status_code=303)
     response = RedirectResponse(target, status_code=303)
