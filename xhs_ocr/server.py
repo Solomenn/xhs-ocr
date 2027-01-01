@@ -34,6 +34,8 @@ GET    /login              输密码的页面
 POST   /login              检查密码，对了就发一个保存一年的登录 cookie
 
 服务器上登录知乎（Mac 上没有这几个地址）
+POST   /api/zhihu-page     收下 iPhone 读好的一条知乎帖子（见 PHONE_PAGES）
+GET    /iphone             在 iPhone 上安装"图文提取"脚本的说明
 GET    /zhihu/login        扫码登录页面
 GET    /zhihu/login.png    知乎登录页的截图，里面有二维码
 GET    /zhihu/status       登录了没有
@@ -125,7 +127,7 @@ ENGINES_USED: list[str] = []
 # 传入知乎链接，结果是
 #   {"state": "ok", "title": ..., "author": ..., "text": ..., "images": [图片地址, ...]}
 #   {"state": "login"}  这条内容要登录知乎才能看
-#   {"state": "login", "blocked": True}  知乎拒绝了这次访问，要登录后再试
+#   {"state": "login", "blocked": True}  知乎拒绝了这次访问：服务器上改由 iPhone 自己读（见 PHONE_PAGES），Mac 上要登录后再试
 #   {"state": "error", "message": ...}
 ZHIHU_FETCHER = None
 # 服务器上的知乎浏览器（ZhihuBrowser），给 /zhihu/login 扫码登录用；Mac 菜单栏里是 None（在菜单栏的登录窗口里登录）
@@ -215,7 +217,11 @@ app = FastAPI(lifespan=lifespan)
 # 登录 cookie 保存一年，iPhone 上输一次密码，之后一年内不用再输。
 PASSWORD = os.environ.get("XHS_OCR_PASSWORD", "")
 LOGIN_COOKIE = "xhs_ocr_login"
-OPEN_PATHS = {"/login", "/icon.png", "/manifest.json", "/common.css", "/motion.css"}  # 不登录也能打开的地址
+# 不登录也能打开的地址（/api/zhihu-page 自己检查密码）
+OPEN_PATHS = {
+    "/login", "/icon.png", "/manifest.json", "/common.css", "/motion.css",
+    "/iphone", "/iphone.js", "/zhihu_extract.js", "/api/zhihu-page",
+}  # fmt: skip
 
 
 def login_token(password: str = PASSWORD) -> str:
@@ -300,6 +306,22 @@ async def icon():
 @app.get("/manifest.json")
 async def manifest():
     return FileResponse(STATIC / "manifest.json", media_type="application/manifest+json", headers=NO_CACHE)
+
+
+# 在 iPhone 上安装"图文提取"脚本：/iphone 是安装说明，/iphone.js 是要粘贴进 Scriptable 的脚本，/zhihu_extract.js 由脚本每次运行时来取
+@app.get("/iphone")
+async def iphone_page():
+    return FileResponse(STATIC / "iphone.html", headers=NO_CACHE)
+
+
+@app.get("/iphone.js")
+async def iphone_js():
+    return FileResponse(STATIC / "iphone.js", media_type="text/javascript", headers=NO_CACHE)
+
+
+@app.get("/zhihu_extract.js")
+async def zhihu_extract_js():
+    return FileResponse(STATIC.parent / "zhihu_extract.js", media_type="text/javascript", headers=NO_CACHE)
 
 
 @app.post("/api/note")
@@ -394,7 +416,46 @@ async def read_xhs(link: str) -> dict:
     }
 
 
-async def read_zhihu(link: str) -> dict:
+# iPhone 读好的知乎帖子，只存最近 KEEP_NOTES 条：PHONE_PAGES[帖子 ID] = zhihu_extract.js 在 iPhone 上返回的内容
+# 知乎会拒绝服务器，不拒绝 iPhone，所以由 iPhone 上的 Scriptable App 打开知乎页面、读出正文，再交给服务器：
+#   1. 在知乎 App 里点"分享"→"图文提取"，Scriptable 运行 static/iphone.js，打开这个链接，执行 zhihu_extract.js
+#   2. iphone.js 把读到的内容发到 POST /api/zhihu-page，存进 PHONE_PAGES
+#   3. iphone.js 打开 /?link=这个链接，页面照常调用 /api/note；read_zhihu 看到 PHONE_PAGES 里有这条，就用它，不再自己打开知乎
+PHONE_PAGES: dict[str, dict] = {}
+
+
+class PhonePage(BaseModel):
+    title: str = ""
+    author: str = ""
+    text: str
+    images: list[str] = []
+    comments: list[dict] = []
+    commentsTotal: int = 0
+    commentsError: str = ""
+
+
+class PhonePageRequest(BaseModel):
+    password: str = ""
+    link: str
+    page: PhonePage
+
+
+@app.post("/api/zhihu-page")
+async def zhihu_page(request: PhonePageRequest):
+    """收下 iPhone 读好的一条知乎帖子。Scriptable 里没有登录 cookie，所以密码直接放在请求里，在这里检查。"""
+    if PASSWORD and not hmac.compare_digest(request.password.encode(), PASSWORD.encode()):
+        await asyncio.sleep(1)  # 和 /login 一样，防止别人连续猜
+        raise HTTPException(401, "密码不对")
+    note_id, _ = zhihu_id(request.link)
+    PHONE_PAGES.pop(note_id, None)
+    PHONE_PAGES[note_id] = {"state": "ok"} | request.page.model_dump()
+    while len(PHONE_PAGES) > KEEP_NOTES:
+        PHONE_PAGES.pop(next(iter(PHONE_PAGES)))
+    return {"id": note_id}
+
+
+def zhihu_id(link: str) -> tuple[str, str]:
+    """从链接（或整段分享文字）里找出帖子 ID 和网址。"""
     url_match = re.search(r"https?://[^\s，。】]+", link)
     url = url_match.group(0) if url_match else link.strip()
     if m := re.search(r"/answer/(\d+)", url):
@@ -403,15 +464,21 @@ async def read_zhihu(link: str) -> dict:
         note_id = f"zhihu-article-{m.group(1)}"
     else:
         raise HTTPException(400, "只支持知乎的回答和专栏文章链接。")
-    if ZHIHU_FETCHER is None:
-        raise HTTPException(400, "没有设置读知乎用的浏览器，读不了知乎链接。")
+    return note_id, url
 
-    pending = ZHIHU_FETCHER(url)
-    result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
+
+async def read_zhihu(link: str) -> dict:
+    note_id, url = zhihu_id(link)
+    result = PHONE_PAGES.get(note_id)
+    if result is None:
+        if ZHIHU_FETCHER is None:
+            raise HTTPException(400, "没有设置读知乎用的浏览器，读不了知乎链接。")
+        pending = ZHIHU_FETCHER(url)
+        result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
     if result["state"] == "login":
-        message = "这条知乎内容要登录才能看。"
-        if result.get("blocked"):
-            message = "知乎限制了这台服务器，请先扫码登录。" if ZHIHU_BROWSER else "知乎限制了这次访问，请先登录。"
+        if result.get("blocked") and ZHIHU_BROWSER:
+            raise HTTPException(401, {"code": "zhihu_phone", "message": "知乎不让服务器读，要用 iPhone 来读。"})
+        message = "知乎限制了这次访问，请先登录。" if result.get("blocked") else "这条知乎内容要登录才能看。"
         raise HTTPException(401, {"code": "zhihu_login", "message": message})
     if result["state"] != "ok":
         raise HTTPException(400, result.get("message") or "没能读取这条知乎内容。")

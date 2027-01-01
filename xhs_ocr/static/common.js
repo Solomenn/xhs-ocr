@@ -248,7 +248,7 @@ function commentsBlock(note, open) {
     if (!note.comments_error) return null;
     const line = document.createElement("div");
     line.className = "comments none";
-    line.textContent = `评论没读到：${note.comments_error}。` + (note.comments_error.includes("登录") ? "右键点菜单栏图标，选「知乎」登录后重新读取。" : "");
+    line.textContent = `评论没读到：${note.comments_error}。` + (native && note.comments_error.includes("登录") ? "右键点菜单栏图标，选「知乎」登录后重新读取。" : "");
     return line;
   }
   const read = note.comments.reduce((n, c) => n + 1 + c.replies.length, 0);

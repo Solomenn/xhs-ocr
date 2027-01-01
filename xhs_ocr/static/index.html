@@ -17,6 +17,9 @@
   form input { flex: 1; }
   button.go { width: 44px; height: 42px; background: var(--accent); color: #fff; border-radius: 12px; }
   button.go:hover { filter: brightness(1.08); background: var(--accent); color: #fff; }
+  .phone { display: flex; gap: 16px; align-items: center; margin-top: 10px; }
+  .phone a { color: var(--muted); }
+  .phone a.text-button { color: #fff; background: var(--accent); border-radius: 10px; padding: 8px 16px; text-decoration: none; }
 </style>
 </head>
 <body>
@@ -84,6 +87,24 @@ function showLogin(message) {
   statusEl.append(b);
 }
 
+// 知乎不让服务器读时：显示一个"用 iPhone 读取"按钮，点了打开 Scriptable App 运行"图文提取"脚本（static/iphone.js），由 iPhone 自己去读
+// 后面的"还没安装"跳到安装说明 /iphone
+function showPhone(message, link) {
+  window.__state = "login";
+  setStatus(message, true);
+  const run = document.createElement("a");
+  run.className = "text-button";
+  run.textContent = "用 iPhone 读取";
+  run.href = `scriptable:///run/${encodeURIComponent("图文提取")}?link=${encodeURIComponent(link)}`;
+  const install = document.createElement("a");
+  install.textContent = "还没安装";
+  install.href = "/iphone";
+  const line = document.createElement("div");
+  line.className = "phone";
+  line.append(run, install);
+  statusEl.append(line);
+}
+
 async function extract() {
   const link = input.value.trim();
   if (!link) return;
@@ -104,6 +125,10 @@ async function extract() {
     try { note = await res.json(); } catch { throw new Error(`读取失败（HTTP ${res.status}）`); }
     if (!res.ok) {
       const detail = note.detail || "读取失败";
+      if (detail.code === "zhihu_phone") {
+        if (myRun === run) showPhone(detail.message, link);
+        return;
+      }
       if (detail.code === "zhihu_login") {
         if (myRun === run) showLogin(detail.message);
         return;

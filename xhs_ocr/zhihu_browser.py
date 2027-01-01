@@ -53,9 +53,6 @@ class ZhihuBrowser:
                     except Exception:
                         # 知乎的反爬检查会让页面自己刷新一次，刷新的那一刻执行脚本会出错，等一秒再试
                         data = {"state": "loading"}
-                    # 知乎拒绝了这次访问，浏览器里却已经登录过知乎 → 再登录也没用，直接报错；没登录过 → 照常返回，让用户去登录
-                    if data.get("blocked") and await self.logged_in():
-                        return {"state": "error", "message": "知乎限制了这台服务器，登录了也读不了，过一会儿再试。"}
                     if data["state"] in ("ok", "login"):
                         return data
                     await asyncio.sleep(1)

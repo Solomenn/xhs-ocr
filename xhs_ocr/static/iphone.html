@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在 iPhone 上读知乎</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  main { max-width: 520px; margin: 0 auto; padding: 20px 20px 60px; }
+  h1 { margin: 0 0 16px; font-size: 22px; }
+  li { margin-bottom: 18px; }
+  a.go, button.go { display: inline-block; width: auto; height: auto; margin-top: 8px; padding: 9px 18px; background: var(--accent); color: #fff; border-radius: 10px; text-decoration: none; }
+  button.go:hover { background: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>在 iPhone 上读知乎</h1>
+  <ol>
+    <li>安装免费的 Scriptable<br><a class="go" href="https://apps.apple.com/app/id1405459188">打开 App Store</a></li>
+    <li>复制脚本<br><button class="go" id="copy" type="button">复制</button></li>
+    <li>打开 Scriptable，点右上角的 +，粘贴</li>
+    <li>点最上面的名字，改成 <b>图文提取</b></li>
+    <li>点左下角的设置图标 → Share Sheet Inputs，勾上 <b>Text</b> 和 <b>URLs</b>，再点 Done</li>
+  </ol>
+  <p>以后在知乎 App 里点「分享」→「更多」→「Run Script」→「图文提取」。第一次会问网页密码。</p>
+</main>
+<script>
+// 复制 /iphone.js，把里面的示例网址换成现在这个网站的网址
+// 一打开页面就先把脚本取回来：Safari 要求点按钮时立刻写剪贴板，等取回来再写会被拒绝
+let code = "";
+fetch("/iphone.js").then((r) => r.text()).then((text) => { code = text.replace("https://xhs.example.com", location.origin); });
+const copy = document.getElementById("copy");
+copy.onclick = async () => {
+  await navigator.clipboard.writeText(code);
+  copy.textContent = "已复制";
+};
+</script>
+</body>
+</html>
