@@ -15,6 +15,7 @@ const ICON = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 20S4 15 4 9a4.2 4.2 0 0 1 8-1.8A4.2 4.2 0 0 1 20 9c0 6-8 11-8 11z"/></svg>',
   more: '<svg viewBox="0 0 24 24" class="dots"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
   person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
 };
@@ -240,6 +241,23 @@ function commentsText(note) {
   return parts.join("\n\n");
 }
 
+// 一个圆头像。没有网址（以前收藏的）或者图片打不开 → 灰底写名字的第一个字
+function avatar(name, url) {
+  const face = document.createElement("span");
+  face.className = "face";
+  face.textContent = [...(name || "?")][0];
+  if (url) {
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";  // 不告诉知乎是从哪个网页打开的，不然图片可能被拒绝
+    img.alt = "";
+    img.onerror = () => img.remove();
+    img.src = url;
+    face.append(img);
+  }
+  return face;
+}
+
 // 把评论画成一块，返回这块元素；没有评论时返回 null。
 // 标题写"评论 N 条"（N 是知乎显示的总数，含回复）；读到的比总数少时（超过 200 条、或者读到一半出错）后面注明读到了几条。
 // 标题右边一个按钮复制全部评论（commentsText）。open 为 false 时整块收起，点标题展开。
@@ -264,24 +282,50 @@ function commentsBlock(note, open) {
   copy.addEventListener("click", (e) => e.preventDefault());  // 点按钮不展开 / 收起
   summary.append(copy);
   block.append(summary);
-  const item = (c, isReply) => {
+  // 照知乎 App 的评论：左边头像，右边名字、评论、日期和地点，赞数在最右；回复往里缩一格
+  const item = (c, parent) => {
     const div = document.createElement("div");
-    div.className = isReply ? "cm reply" : "cm";
+    div.className = parent ? "cm reply" : "cm";
+    const body = document.createElement("div");
+    body.className = "body";
     const who = document.createElement("div");
     who.className = "who";
-    who.textContent = isReply && c.replyTo ? `${c.author} 回复 ${c.replyTo}` : c.author;
+    who.textContent = c.author;
+    const small = (text, cls) => { const s = document.createElement("small"); s.className = cls; s.textContent = text; who.append(s); };
+    if (c.author && c.author === note.author) small("作者", "tag");
+    if (parent && c.replyTo && c.replyTo !== parent.author) small("回复 " + c.replyTo, "");
     const text = document.createElement("div");
     text.className = "txt";
     text.textContent = c.text;
-    const meta = document.createElement("div");
-    meta.className = "when";
-    meta.textContent = [c.time, (c.ip || "").replace("IP 属地", ""), c.likes ? `赞 ${c.likes}` : ""].filter(Boolean).join(" · ");
-    div.append(who, text, meta);
+    const foot = document.createElement("div");
+    foot.className = "when";
+    foot.textContent = [c.time, (c.ip || "").replace("IP 属地", "")].filter(Boolean).join(" · ");
+    if (c.likes) {
+      const likes = document.createElement("span");
+      likes.innerHTML = `${ICON.heart}${Number(c.likes)}`;
+      foot.append(likes);
+    }
+    body.append(who, text, foot);
+    div.append(avatar(c.author, c.avatar), body);
     return div;
   };
   for (const c of note.comments) {
-    const div = item(c, false);
-    for (const r of c.replies) div.append(item(r, true));
+    const div = item(c, null);
+    const body = div.querySelector(".body");
+    const replies = c.replies.map((r) => item(r, c));
+    body.append(...replies);
+    // 回复多于 2 条 → 和知乎 App 一样先只显示赞最多的一条，点"查看另外 N 条回复"全部展开
+    if (replies.length > 2) {
+      const hot = c.replies.reduce((best, r, i) => (r.likes > c.replies[best].likes ? i : best), 0);
+      replies[hot].classList.add("hot");
+      div.classList.add("folded");
+      const rest = document.createElement("button");
+      rest.type = "button";
+      rest.className = "rest";
+      rest.textContent = `查看另外 ${replies.length - 1} 条回复`;
+      rest.onclick = () => div.classList.remove("folded");
+      body.append(rest);
+    }
     block.append(div);
   }
   return block;

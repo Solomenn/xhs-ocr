@@ -312,14 +312,14 @@ def merge_layout(mine: dict, theirs: dict, last: dict) -> dict:
 
 
 async def all_marks(remote: Remote, note_id: str) -> list[dict]:
-    """这条帖子两边的划线合在一起（一样的只留一份）。"""
+    """这条帖子两边的高亮合在一起（一样的只留一份）。"""
     theirs = (await remote("GET", f"/api/sync/note/{note_id}")).json()
     marks = list((server.saved_record(note_id) or {}).get("marks", []))
     return marks + [m for m in theirs.get("marks", []) if m not in marks]
 
 
 def add_marks(note_id: str, marks: list[dict] | None) -> None:
-    """把合在一起的划线写进 Mac 上的这条帖子；marks 是 None（不是两边都改过），或者和现在的一样 → 不动。"""
+    """把合在一起的高亮写进 Mac 上的这条帖子；marks 是 None（不是两边都改过），或者和现在的一样 → 不动。"""
     record = server.saved_record(note_id)
     if marks and record and record.get("marks", []) != marks:
         server.write_record(note_id, record | {"marks": marks})
@@ -363,7 +363,7 @@ async def sync_once(session: AsyncSession) -> bool:
                     use_mine = False
                 else:
                     use_mine = (mine["saved_at"], mine["texts"]) >= (theirs["saved_at"], theirs["texts"])
-                    both = await all_marks(remote, note_id)  # 两边各划了线 → 两边的划线都留下
+                    both = await all_marks(remote, note_id)  # 两边各划了线 → 两边的高亮都留下
                 action = "upload" if use_mine else "download"
             elif mine:
                 action = "delete here" if mine["hash"] == before else "upload"
@@ -377,7 +377,7 @@ async def sync_once(session: AsyncSession) -> bool:
             elif action == "download":
                 if result := await download(remote, note_id, theirs, mine):
                     last[note_id] = result
-                    add_marks(note_id, both)  # 比服务器上多了划线的话，下一次同步传上去
+                    add_marks(note_id, both)  # 比服务器上多了高亮的话，下一次同步传上去
                     changed = True
             elif action == "delete here":
                 if same_hash(note_id, mine["hash"]):

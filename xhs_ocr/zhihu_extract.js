@@ -5,7 +5,7 @@
 //                        这段话不会自己变成正文，所以不用再等
 //   {"state": "loading"} 页面还没加载出正文（例如知乎的反爬检查还在跑），过一秒再试
 //   {"state": "loading"} 正文出来了，评论还在读（见下面的 loadComments），过一秒再试
-//   {"state": "ok", "title", "author", "text", "styles", "images", "comments", "commentsTotal", "commentsError"}
+//   {"state": "ok", "title", "author", "avatar"（作者头像的网址）, "text", "styles", "images", "comments", "commentsTotal", "commentsError"}
 // styles 是正文里的小标题和加粗，按先后排：[{ "h": true, "text": "小标题这一行" }, { "h": false, "text": "加粗的几个字" }, …]，主界面按它画
 // text 里每张图片原来所在的位置放一行标记 [[图片1]]、[[图片2]]……，数字是这张图片在 images 里的序号（从 1 开始），
 // 主界面按这个标记把图片放回原文里的位置。例子："……如下图。\n\n[[图片1]]\n\n论文的图3b\n\n……"
@@ -14,8 +14,8 @@
 // 读评论：调用知乎网页自己用的评论接口（www.zhihu.com/api/v4/comment_v5/…），带着这个网页的登录 cookie。
 // key 是 "answers/回答号" 或 "articles/文章号"。返回 { list, total, error }：
 //   list  评论按知乎的"默认"排序（赞多的在前），每条是
-//         { author, text, likes, time（发表时间，"2026-12-20 14:03"）, ip（"IP 属地广东"，没有时是空字符串）,
-//           replies: [ { author, replyTo（回复的是谁，没有时是空字符串）, text, likes, time, ip }, … ] }
+//         { author, avatar（头像的网址）, text, likes, time（发表时间，"2026-12-20 14:03"）, ip（"IP 属地广东"，没有时是空字符串）,
+//           replies: [ { author, avatar, replyTo（回复的是谁，没有时是空字符串）, text, likes, time, ip }, … ] }
 //   total 知乎显示的评论总数（含回复）
 //   error 读到一半出错时的原因，list 里是出错前已经读到的
 // 最多读 200 条评论，每条评论最多 100 条回复，总共最多花 20 秒，超出的部分不读。
@@ -56,6 +56,7 @@ async function loadComments(key) {
   const ipText = (text) => (!text ? "" : text.startsWith("IP") ? text : `IP 属地${text}`);
   const one = (c) => ({
     author: (c.author && c.author.name) || "",
+    avatar: ((c.author && c.author.avatar_url) || "").replace(/^http:/, "https:"),
     replyTo: (c.reply_to_author && c.reply_to_author.name) || "",
     text: plain(c.content),
     likes: c.like_count || 0,
@@ -154,6 +155,8 @@ function textOf(root) {
   }
   title = title || (data && (data.title || (data.question && data.question.title))) || "";
   author = author || (data && data.author && data.author.name) || "";
+  const face = document.querySelector(isArticle ? ".Post-Author img" : `.AnswerItem[name="${id}"] .AuthorInfo img`);
+  const avatar = ((data && data.author && data.author.avatarUrl) || (face && face.src) || "").replace(/^http:/, "https:");
   if (!content || !(drawn || textOf(content) || content.querySelector("img"))) {
     const page = document.body ? document.body.innerText.trim() : "";
     if (page.startsWith('{"error"') && /"code":\s*40362\b/.test(page)) return JSON.stringify({ state: "login", blocked: true });
@@ -189,5 +192,5 @@ function textOf(root) {
     if (!h && e.parentElement.closest("h1, h2, h3, h4, h5, h6, b, strong")) continue;  // 外面一层已经算过了
     for (const line of textOf(e).split("\n")) if (line.trim()) styles.push({ h, text: line.trim() });
   }
-  return JSON.stringify({ state: "ok", title: title || "", author: author || "", text, styles, images, comments, commentsTotal, commentsError });
+  return JSON.stringify({ state: "ok", title: title || "", author: author || "", avatar, text, styles, images, comments, commentsTotal, commentsError });
 })()

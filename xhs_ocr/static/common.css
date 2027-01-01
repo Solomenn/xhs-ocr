@@ -56,10 +56,19 @@ h1 { font-size: 18px; line-height: 1.4; margin: 0 160px 4px 0; }
 /* 知乎评论 */
 .comments summary { cursor: pointer; font-size: 14px; color: var(--muted); position: relative; padding-right: 36px; list-style-position: inside; }
 .comments summary button { position: absolute; right: -6px; top: -6px; }
-.comments .cm { padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.65; }
-.comments .cm:first-of-type { margin-top: 8px; }
-.comments .cm.reply { margin-left: 18px; padding: 6px 0 0; border-top: 0; }
-.comments .who { font-weight: 500; margin-bottom: 2px; }
-.comments .when { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.comments .cm{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:14px 0 4px;border:0}
+.comments .cm.reply{grid-template-columns:24px minmax(0,1fr);margin:0;padding:14px 0 0}
+.face{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;overflow:hidden;background:#e3e6ea;color:#7a828c;font:14px -apple-system,"PingFang SC",sans-serif}
+.reply .face{width:24px;height:24px;font-size:11px}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1}
+.comments .who{font-size:14px;font-weight:500;margin:0 0 2px;line-height:1.5}
+.comments .who small{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.comments .who small.tag{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px}
+.comments .when{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+.comments .when span{display:flex;align-items:center;gap:4px}
+.comments .when svg{width:17px;height:17px}
+.comments .cm.folded > .body > .reply:not(.hot){display:none}
+.comments .cm:not(.folded) > .body > .rest{display:none}
+.comments button.rest{display:block;width:auto;height:auto;margin:12px 0 2px;padding:6px 14px;border:0;border-radius:16px;background:rgba(127,135,145,.12);color:var(--muted);font:13px -apple-system,"PingFang SC",sans-serif;cursor:pointer}
 .comments .txt { white-space: pre-wrap; word-break: break-word; }
 .comments.none { font-size: 13px; color: var(--muted); }

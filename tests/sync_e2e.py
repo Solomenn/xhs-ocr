@@ -137,9 +137,9 @@ try:
 
     line = lambda text: {"id": text, "at": "b0", "start": 0, "end": len(text), "text": text}
     call(SERVER_PORT, "POST", "/api/marks/xhs-d", {"marks": [line("这是")]})
-    check("iPhone 上划线 → Mac 上也有", lambda: read(MAC, "xhs-d")["marks"] == [line("这是")])
+    check("iPhone 上高亮 → Mac 上也有", lambda: read(MAC, "xhs-d")["marks"] == [line("这是")])
     call(MAC_PORT, "POST", "/api/marks/xhs-d", {"marks": []})
-    check("Mac 上取消划线 → iPhone 上也取消", lambda: read(SERVER, "xhs-d")["marks"] == [])
+    check("Mac 上取消高亮 → iPhone 上也取消", lambda: read(SERVER, "xhs-d")["marks"] == [])
 
     # 断网：关掉服务器，两边各改各的，再打开服务器
     server_process.terminate(), server_process.wait()
@@ -155,7 +155,7 @@ try:
     check("断网时两边各改各的，连上后对上", lambda: ids(MAC) == ["xhs-d", "xhs-e", "xhs-f", "xhs-g"]
           and read(MAC, "xhs-e")["images"][0]["text"] == "iPhone 1")
 
-    check("断网时两边各划了线，连上后两条都在", lambda: {m["text"] for m in read(MAC, "xhs-d")["marks"]} == {"这是", "正文"})
+    check("断网时两边各有高亮，连上后两条都在", lambda: {m["text"] for m in read(MAC, "xhs-d")["marks"]} == {"这是", "正文"})
 
     # note.json 写坏了：另一边的不能跟着删
     good = (MAC / "xhs-f" / "note.json").read_bytes()

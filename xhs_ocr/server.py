@@ -361,11 +361,8 @@ async def note(request: NoteRequest):
             cache.pop(oldest, None)
 
     saved = (LIBRARY / note_id / "note.json").exists()
-    # 以前收藏的知乎帖子没有存小标题和加粗：重新读到它时补进收藏里（正文没变过才补）
-    if saved and data.get("styles"):
-        record = saved_record(note_id)
-        if record and not record.get("styles") and record["desc"] == data["desc"]:
-            write_record(note_id, record | {"styles": data["styles"]})
+    if saved and data["source"] == "zhihu":
+        fill_saved(note_id, data)
     # 设置里开了"读取后自动收藏"（见下面的 read_settings）：
     #   这条还没收藏 → 马上收藏，放进"未分类"
     #   已经收藏过   → 不动，还在原来的文件夹里
@@ -376,6 +373,25 @@ async def note(request: NoteRequest):
         "images": [f"/img/{note_id}/{i}" for i in range(len(urls))],
         "saved": saved,
     }
+
+
+def fill_saved(note_id: str, data: dict) -> None:
+    """以前收藏的知乎帖子没有存小标题、加粗和头像：重新读到它时补进收藏里，已经有的不动。
+    评论的头像按名字对：收藏里的评论作者，在这次读到的评论里找到同名的 → 用他的头像
+    """
+    record = saved_record(note_id)
+    if record is None:
+        return
+    before = json.dumps(record)
+    if not record.get("styles") and record["desc"] == data["desc"]:
+        record["styles"] = data["styles"]
+    record["avatar"] = record.get("avatar") or data["avatar"]
+    everyone = lambda comments: [p for c in comments for p in (c, *c["replies"])]
+    faces = {c["author"]: c["avatar"] for c in everyone(data["comments"]) if c.get("avatar")}
+    for c in everyone(record.get("comments", [])):
+        c["avatar"] = c.get("avatar") or faces.get(c["author"], "")
+    if json.dumps(record) != before:
+        write_record(note_id, record)
 
 
 async def read_xhs(link: str) -> dict:
@@ -442,6 +458,7 @@ PHONE_PAGES: dict[str, dict] = {}
 class PhonePage(BaseModel):
     title: str = ""
     author: str = ""
+    avatar: str = ""
     text: str
     styles: list[dict] = []
     images: list[str] = []
@@ -522,6 +539,7 @@ async def read_zhihu(link: str) -> dict:
         "styles": result.get("styles") or [],  # 正文里的小标题和加粗，见 xhs_ocr/zhihu_extract.js 开头的注释
         "tags": "",
         "author": result.get("author") or "",
+        "avatar": result.get("avatar") or "",
         "type": "回答" if "answer" in note_id else "文章",
         "image_urls": result.get("images") or [],
         # 评论：每条的样子见 xhs_ocr/zhihu_extract.js 里 loadComments 的注释；评论总数是知乎显示的数（含回复）
@@ -757,7 +775,7 @@ async def save(note_id: str):
     library_dir(note_id).mkdir(parents=True, exist_ok=True)
     saved_at = time.strftime("%Y-%m-%d %H:%M")
     images = [{"file": None, "text": TEXTS[note_id].get(i)} for i in range(len(IMAGES[note_id]))]
-    marks = (saved_record(note_id) or {}).get("marks", [])  # 已经收藏过的重新收藏一次，划线留着
+    marks = (saved_record(note_id) or {}).get("marks", [])  # 已经收藏过的重新收藏一次，高亮留着
     write_record(note_id, NOTES[note_id] | {"saved_at": saved_at, "images": images, "marks": marks})
     task = asyncio.create_task(finish_save(note_id, list(DOWNLOADS[note_id])), name=note_id)
     SAVES.add(task)
@@ -831,8 +849,8 @@ class MarksRequest(BaseModel):
 
 @app.post("/api/marks/{note_id}")
 async def save_marks(note_id: str, request: MarksRequest):
-    """存一条收藏的划线，写进 note.json（所以会和图片、文字一起同步）。传入的是这条帖子的全部划线，每一项：
-    {"id": 划线的编号, "at": 哪一段, "start": 从第几个字, "end": 到第几个字, "text": 划住的字}
+    """存一条收藏的高亮，写进 note.json（所以会和图片、文字一起同步）。传入的是这条帖子的全部高亮，每一项：
+    {"id": 高亮的编号, "at": 哪一段, "start": 从第几个字, "end": 到第几个字, "text": 划住的字}
     一次划了两段 → 两项，id 相同；"at" 怎么写见 xhs_ocr/static/library.html 的 paint
     """
     record = saved_record(note_id)

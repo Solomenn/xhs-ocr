@@ -150,11 +150,25 @@ figure .pic button.done{color:#7dffb3 !important}
 .comments summary{position:relative;cursor:pointer;font-size:15px;font-weight:600;color:var(--text);padding-right:40px}
 .comments summary button{position:absolute;right:0;top:-6px;width:30px;height:30px;border:0;background:none;border-radius:7px;display:grid;place-items:center;color:var(--muted);cursor:pointer}
 .comments summary button:hover{background:#eceef1;color:var(--text)}
-.comments .cm{padding:14px 0;border-bottom:1px solid var(--line)}
-.comments .cm.reply{margin:10px 0 0 22px;padding:0;border:0}
-.comments .who{font-size:calc(var(--fs) - 3.5px);font-weight:600;color:var(--text);margin-bottom:3px}
-.comments .when{font-size:12.5px;color:var(--muted);margin-top:4px}
+.comments .cm{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:14px 0 4px;border:0}
+.comments .cm.reply{grid-template-columns:24px minmax(0,1fr);margin:0;padding:14px 0 0}
+.face{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;overflow:hidden;background:#e3e6ea;color:#7a828c;font:14px -apple-system,"PingFang SC",sans-serif}
+.reply .face{width:24px;height:24px;font-size:11px}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1}
+.comments .who{font-size:calc(var(--fs) - 2.5px);font-weight:500;margin:0 0 2px;line-height:1.5}
+.comments .who small{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.comments .who small.tag{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px}
+.comments .when{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:4px}
+.comments .when span{display:flex;align-items:center;gap:4px}
+.comments .when svg{width:17px;height:17px}
+.comments .cm.folded > .body > .reply:not(.hot){display:none}
+.comments .cm:not(.folded) > .body > .rest{display:none}
+.comments button.rest{display:block;width:auto;height:auto;margin:12px 0 2px;padding:6px 14px;border:0;border-radius:16px;background:rgba(127,135,145,.12);color:var(--muted);font:13px -apple-system,"PingFang SC",sans-serif;cursor:pointer}
 .comments .txt{font-family:var(--read);font-size:calc(var(--fs) - 1.5px);line-height:1.8;white-space:pre-wrap;word-break:break-word}
+/* 知乎作者：头像、名字，下面一行小字 */
+.author{display:flex;align-items:center;gap:10px;font-family:var(--ui);margin-top:14px;font-weight:500;font-size:15px}
+.author .face{width:36px;height:36px;flex:none}
+.author small{display:block;font-size:12.5px;font-weight:400;color:var(--muted);margin-top:1px}
 .empty{color:var(--muted);font-family:var(--ui);font-size:14px;text-align:center;padding:80px 20px}
 #toc li a:focus{outline:none}
 /* 取消收藏以后底部的"已取消收藏 · 撤销" */
@@ -167,8 +181,8 @@ figure .pic button.done{color:#7dffb3 !important}
 /* 知乎正文里的小标题 */
 .b.h{font-weight:600;font-size:calc(var(--fs) + 2px);line-height:1.5;margin:1.6em 0 .7em;text-align:left}
 .bold{font-weight:600}
-/* 划线，和选中文字时出现的"划线"按钮 */
-.mark{text-decoration:underline;text-decoration-color:#e0922f;text-decoration-thickness:2px;text-underline-offset:.28em;text-decoration-skip-ink:none;cursor:pointer}
+/* 高亮：荧光笔划过的样子；和选中文字时出现的"高亮"按钮 */
+.mark{background:linear-gradient(transparent 8%,#ffe98a 8%,#ffe98a 92%,transparent 92%);-webkit-box-decoration-break:clone;box-decoration-break:clone;cursor:pointer}
 #pill{position:fixed;z-index:25;display:none;border:0;background:#1f2328;color:#fff;font:14px var(--ui);padding:9px 18px;border-radius:20px;box-shadow:0 4px 18px rgba(0,0,0,.22);cursor:pointer;
   -webkit-user-select:none;user-select:none;touch-action:none}
 #pill.show{display:block}
@@ -229,10 +243,6 @@ figure .pic button.done{color:#7dffb3 !important}
   figure.side .ocr{line-height:1.6;padding-right:30px;color:#191b1f}
   figure.side .ocr p{text-align:left;margin-bottom:.6em}
   .comments .txt{font-size:calc(var(--fs) - 2px);line-height:1.66}
-  .comments .who{font-size:calc(var(--fs) - 2px);font-weight:500}
-  .comments .cm{padding:16px 0}
-  .comments .cm.reply{margin:16px 0 0 20px}
-  figure.side{grid-template-columns:1fr;gap:10px}
   header.head h1{font-size:calc(var(--fs) + 4px)}
 }
 </style>
@@ -845,8 +855,17 @@ function show(id) {
   const h1 = document.createElement("h1");
   h1.textContent = note.title || "（无标题）";
   const meta = document.createElement("div");
-  meta.className = "meta";
-  meta.textContent = [SOURCE_NAME[note.source], note.author, "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
+  if (note.source === "zhihu" && note.author) {
+    meta.className = "author";
+    const name = document.createElement("div");
+    const small = document.createElement("small");
+    small.textContent = `知乎 · 收藏于 ${note.saved_at}`;
+    name.append(note.author, small);
+    meta.append(avatar(note.author, note.avatar), name);
+  } else {
+    meta.className = "meta";
+    meta.textContent = [SOURCE_NAME[note.source], note.author, "收藏于 " + note.saved_at].filter(Boolean).join(" · ");
+  }
   head.append(h1, meta);
   art.append(head);
 
@@ -910,8 +929,8 @@ function show(id) {
   window.scrollTo(0, 0);
 }
 
-// ---------- 加粗、小标题、划线 ----------
-// 页面上能划线的每一段（正文的一段、图上的一行字、一条评论）都用 block 登记：
+// ---------- 加粗、小标题、高亮（荧光笔） ----------
+// 页面上能高亮的每一段（正文的一段、图上的一行字、一条评论）都用 block 登记：
 //   at    这一段的编号：b3 = 正文第 4 段，t0-2 = 第 1 张图上的第 3 行，t0 = 第 1 张图上的字（知乎），c5 = 第 6 条评论
 //   text  这一段的字；bold  加粗的范围 [[从第几个字, 到第几个字], …]
 function block(el, at, text, bold = []) {
@@ -919,7 +938,7 @@ function block(el, at, text, bold = []) {
   Object.assign(el, { plain: text, bold, marks: [] });
   paint(el);
 }
-// 把一段画出来：在加粗和划线的开头、结尾处切开，每一小截一个 span
+// 把一段画出来：在加粗和高亮的开头、结尾处切开，每一小截一个 span
 function paint(el) {
   const inside = (list, i) => list.find(([from, to]) => from <= i && i < to);
   const cuts = [...new Set([0, el.plain.length, ...el.bold.flat(), ...el.marks.flatMap((m) => [m[0], m[1]])])].sort((x, y) => x - y);
@@ -951,7 +970,7 @@ function stylesOf(line, styles) {
   }
   return { h: false, bold };
 }
-// 把这条帖子的划线画到页面上。划线记的那一段对不上那几个字了（例如图片重新识别过）→ 在别的段里找同样的字；找不到 → 不画，记录留着
+// 把这条帖子的高亮画到页面上。高亮记的那一段对不上那几个字了（例如图片重新识别过）→ 在别的段里找同样的字；找不到 → 不画，记录留着
 function drawMarks() {
   const note = notes.find((n) => n.id === current);
   const blocks = [...art.querySelectorAll("[data-at]")];
@@ -966,6 +985,9 @@ function drawMarks() {
     if (JSON.stringify(marks) === JSON.stringify(el.marks)) continue;  // 没变的不重画，免得打断正在选的字
     el.marks = marks;
     paint(el);
+    // 高亮在收起来的回复里 → 把那条评论的回复展开
+    const folded = marks.length && el.closest(".reply:not(.hot)") && el.closest(".folded");
+    if (folded) folded.classList.remove("folded");
   }
 }
 async function saveMarks(marks) {
@@ -977,7 +999,7 @@ async function saveMarks(marks) {
   } catch (error) {
     note.marks = before;
     drawMarks();
-    alertLine("划线没存上：" + error.message);
+    alertLine("高亮没存上：" + error.message);
   }
 }
 // 底部显示一句话，没有撤销可点
@@ -985,7 +1007,7 @@ function alertLine(text) {
   showUndo(text, { undo: () => {} });
 }
 
-// 选中正文、图上的字或评论 → 出现"划线"按钮；选中的字已经全划过 → 按钮是"取消划线"。点一下划好的线 → 也出现"取消划线"
+// 选中正文、图上的字或评论 → 出现"高亮"按钮；选中的字已经全划过 → 按钮是"取消高亮"。点一下划好的字 → 也出现"取消高亮"
 //   电脑上按钮在选中的字下面；手机上在屏幕底部，不和系统自己的"拷贝"菜单叠在一起
 const pill = document.getElementById("pill");
 let pillDo = null;  // 点按钮做什么
@@ -1004,7 +1026,7 @@ function selectedParts() {
   if (!sel.rangeCount || sel.isCollapsed) return [];
   const range = sel.getRangeAt(0);
   const offset = (el, node, at) => { const r = document.createRange(); r.selectNodeContents(el); r.setEnd(node, at); return r.toString().length; };
-  return [...art.querySelectorAll("[data-at]")].filter((el) => range.intersectsNode(el)).map((el) => ({
+  return [...art.querySelectorAll("[data-at]")].filter((el) => el.getClientRects().length && range.intersectsNode(el)).map((el) => ({
     el,
     start: el.contains(range.startContainer) ? offset(el, range.startContainer, range.startOffset) : 0,
     end: el.contains(range.endContainer) ? offset(el, range.endContainer, range.endOffset) : el.plain.length,
@@ -1013,7 +1035,7 @@ function selectedParts() {
 const textIn = (p) => p.el.plain.slice(p.start, p.end);
 const marksNow = () => notes.find((n) => n.id === current).marks || [];
 const unmark = (ids) => saveMarks(marksNow().filter((m) => !ids.includes(m.id)));
-// 划线：和以前划的线重叠时，合成一条
+// 高亮：和以前划的线重叠时，合成一条
 function mark(parts) {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let marks = marksNow().map((m) => ({ ...m }));
@@ -1040,8 +1062,8 @@ function onSelect() {
     const last = rects[rects.length - 1] || { right: 0, bottom: 0 };
     const touch = matchMedia("(pointer:coarse)").matches;
     pill.dataset.for = "sel";
-    if (covering.every(Boolean)) showPill("取消划线", () => unmark(covering.map((m) => m[2])), touch ? null : last.right, last.bottom);
-    else showPill("划线", () => mark(parts), touch ? null : last.right, last.bottom);
+    if (covering.every(Boolean)) showPill("取消高亮", () => unmark(covering.map((m) => m[2])), touch ? null : last.right, last.bottom);
+    else showPill("高亮", () => mark(parts), touch ? null : last.right, last.bottom);
   }, 200);
 }
 document.addEventListener("selectionchange", onSelect);
@@ -1056,7 +1078,7 @@ art.addEventListener("click", (e) => {
   const line = e.target.closest(".mark");
   if (!line || !getSelection().isCollapsed) return;
   pill.dataset.for = "tap";
-  showPill("取消划线", () => unmark([line.dataset.id]), e.clientX, e.clientY);
+  showPill("取消高亮", () => unmark([line.dataset.id]), e.clientX, e.clientY);
 });
 // 手指一按下就做：等到松手时，iPhone 已经把选中的字取消了。按钮晚一点再收起，免得松手时点到它下面的字
 pill.onmousedown = (e) => e.preventDefault();
