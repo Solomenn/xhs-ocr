@@ -136,6 +136,7 @@ async function main() {
   await open(web, "/?app=1" + (link && "&link=" + encodeURIComponent(link)), secret);
   let closed = false;
   const showing = web.present(true).then(() => { closed = true; });
+  await wait(2);  // 等窗口完全显示出来，再开始执行脚本（原因见 open 的说明）
   // 页面显示出来以后，用户又贴了知乎链接：在后台读，页面上的内容不换掉，读完自动显示
   while (!closed) {
     await wait(0.5);
