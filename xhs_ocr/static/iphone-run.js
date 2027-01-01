@@ -106,11 +106,20 @@ async function firstZhihu(link, secret) {
 //   没有传来链接，剪贴板里有一条新的知乎或小红书链接 → 提取它（和 Mac 上点菜单栏图标一样）
 //   都没有，或者剪贴板里的链接上次已经读过 → 打开空的提取页面
 function firstLink() {
-  const find = (text) => (text.match(/https?:\/\/[^\s，。】]+/g) || []).find((l) => /zhihu\.com|xhslink\.com|xiaohongshu\.com|rednote\.com/.test(l)) || "";
-  const shared = find([...args.urls, ...args.plainTexts, args.queryParameters.link || ""].join(" "));
-  if (shared) return shared;
-  const copied = find(Pasteboard.paste() || "");
-  if (!copied || (Keychain.contains(LAST) && Keychain.get(LAST) === copied)) return "";
+  const shared = findLink([...args.urls, ...args.plainTexts, args.queryParameters.link || ""].join(" "));
+  if (shared) Keychain.set(LAST, shared);
+  return shared || copiedLink(true);
+}
+
+// 从一段文字里找出第一个知乎或小红书链接；没有 → 空字符串
+function findLink(text) {
+  return (text.match(/https?:\/\/[^\s，。】]+/g) || []).find((l) => /zhihu\.com|xhslink\.com|xiaohongshu\.com|rednote\.com/.test(l)) || "";
+}
+
+// 剪贴板里的链接；没有 → 空字符串。onlyNew 是 true 时，和上一次读的链接一样也返回空字符串
+function copiedLink(onlyNew) {
+  const copied = findLink(Pasteboard.paste() || "");
+  if (!copied || (onlyNew && Keychain.contains(LAST) && Keychain.get(LAST) === copied)) return "";
   Keychain.set(LAST, copied);
   return copied;
 }
@@ -141,7 +150,13 @@ async function main() {
   while (!closed) {
     await wait(0.5);
     // 页面正在跳转时执行不了，当作没有新链接
-    const wanted = await web.evaluateJavaScript("(() => { const l = window.phoneWanted || ''; window.phoneWanted = ''; return l; })()").catch(() => "");
+    const [wanted, ask] = JSON.parse(
+      await web.evaluateJavaScript("(() => { const a = [window.phoneWanted || '', window.phoneAsk || '']; window.phoneWanted = window.phoneAsk = ''; return JSON.stringify(a); })()").catch(() => '["", ""]'),
+    );
+    if (ask) {  // 页面要剪贴板里的链接（见 index.html 的 phoneAsk）
+      const copied = copiedLink(ask === "new");
+      if (copied || ask === "any") await web.evaluateJavaScript(`window.fromPhoneClipboard(${JSON.stringify(copied)}); 1`).catch(() => {});
+    }
     if (!wanted) continue;
     let problem = "";
     try {

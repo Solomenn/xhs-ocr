@@ -18,12 +18,17 @@
   button.go { width: 44px; height: 42px; background: var(--accent); color: #fff; border-radius: 12px; }
   button.go:hover { filter: brightness(1.08); background: var(--accent); color: #fff; }
   .status a { color: var(--muted); }
+  /* 手机上输入框里右边的粘贴图标 */
+  .linkbox { position: relative; flex: 1; min-width: 0; display: flex; }
+  .linkbox input { width: 100%; }
+  .linkbox.phone input { padding-right: 46px; }
+  .linkbox button { position: absolute; right: 4px; top: 50%; width: 38px; height: 38px; margin-top: -19px; }
 </style>
 </head>
 <body>
 <main>
   <form id="form">
-    <input id="link" placeholder="贴入小红书或知乎链接" autocomplete="off" autofocus>
+    <div class="linkbox"><input id="link" placeholder="贴入小红书或知乎链接" autocomplete="off" autofocus></div>
     <button class="go" title="提取"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   </form>
   <div id="status" class="status"></div>
@@ -122,6 +127,30 @@ function readOnPhone(link) {
   }
   location.href = url;
 }
+// 手机上怎么拿到剪贴板里的链接：
+//   在 Scriptable 的窗口里 → 页面写 window.phoneAsk，iphone-run.js 看到后读剪贴板，调用 fromPhoneClipboard(链接)
+//     phoneAsk 是 "new"：从别的 App 回到这里时自动写上，只要没读过的新链接（和 Mac 上点菜单栏图标一样）
+//     phoneAsk 是 "any"：点了粘贴图标，剪贴板里的链接读过没读过都要
+//   在浏览器里 → 网页只能在用户点了粘贴图标以后读剪贴板，iPhone 还会弹出一个"粘贴"，要再点一下
+window.phoneAsk = "";
+const LINKS = /xhslink\.com|xiaohongshu\.com|rednote\.com|zhihu\.com/;
+window.fromPhoneClipboard = (text) => {
+  if (!LINKS.test(text)) return setStatus("剪贴板里没有小红书或知乎的链接。", true);
+  input.value = text.trim();
+  extract();
+};
+if (inPhoneApp || onIPhone) {
+  const box = document.querySelector(".linkbox");
+  box.classList.add("phone");
+  box.append(button(ICON.paste, "粘贴", async () => {
+    if (inPhoneApp) { window.phoneAsk = "any"; return; }
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { return; }  // 用户没有点弹出来的"粘贴"
+    window.fromPhoneClipboard(text);
+  }, false));
+}
+if (inPhoneApp) document.addEventListener("visibilitychange", () => { if (!document.hidden) window.phoneAsk = "new"; });
+
 // iphone-run.js 读完以后调用：problem 是空字符串 → 服务器已经收下，重新提取就能显示；不是空的 → 显示原因
 window.phoneDone = (problem) => {
   if (input.value.trim() !== phoneLink) return;  // 等的时候用户又贴了别的链接：不打断它
@@ -187,7 +216,7 @@ form.onsubmit = (e) => { e.preventDefault(); extract(); };
 // 粘贴进来的不是链接 → 照常粘贴，不提取
 input.addEventListener("paste", (e) => {
   const text = (e.clipboardData && e.clipboardData.getData("text")) || "";
-  if (!/xhslink\.com|xiaohongshu\.com|rednote\.com|zhihu\.com/.test(text)) return;
+  if (!LINKS.test(text)) return;
   e.preventDefault();
   input.value = text.trim();
   extract();
