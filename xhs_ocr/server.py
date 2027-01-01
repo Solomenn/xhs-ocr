@@ -7,6 +7,7 @@ POST   /api/note           页面传来用户贴进的链接（或整段分享�
                            知乎链接   → 调用 ZHIHU_FETCHER（Mac 上用 macOS 的网页引擎、服务器上用 Chromium 打开链接读取）
                            → 图片在后台下载，存进内存里的 IMAGES，不等下载完
                            → 返回帖子 ID、标题、正文、作者、每张图片的地址、是否已收藏
+POST   /api/shots          识别用户选的图片（例如在知乎 App 里截的图），当成一条只有图片的帖子
 GET    /img/{id}/{i}       返回第 i 张图片的字节，给页面显示；还没下载完就等它下载完
 GET    /api/ocr/{id}/{i}   识别第 i 张图片上的文字，识别完返回这段文字
 GET    /api/progress/{id}  每张图片下载完没有、识别出的文字，马上返回；页面隔一会儿问一次
@@ -43,10 +44,11 @@ GET    /zhihu/status       登录了没有
 同步（让 Mac 和服务器上的收藏一样，见 xhs_ocr/sync.py）
 /api/sync 开头的几个地址
 
-帖子 ID 的样子：小红书 xhs-6971a639000000002103c9f1，知乎回答 zhihu-answer-123，知乎文章 zhihu-article-456
+帖子 ID 的样子：小红书 xhs-6971a639000000002103c9f1，知乎回答 zhihu-answer-123，知乎文章 zhihu-article-456，截图 shot-3f9a…
 """
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -335,14 +337,53 @@ async def note(request: NoteRequest):
 
     urls = data.pop("image_urls")
     referer = "https://www.zhihu.com/" if data["source"] == "zhihu" else ""
+    # 图片在后台下载，这里不等：正文先返回给页面，每张图片下载完一张显示一张（见 image）
+    images = [None] * len(urls)
+    return await add_note(data, images, [download_one(images, i, url, referer) for i, url in enumerate(urls)])
+
+
+class ShotsRequest(BaseModel):
+    images: list[str]  # 每张图片的 base64（JPEG），按选的顺序
+
+
+@app.post("/api/shots")
+async def shots(request: ShotsRequest):
+    """识别用户在网页里选的图片（例如在知乎 App 里截的图）：当成一条只有图片、没有正文的帖子，后面的识别、收藏、同步和别的帖子一样。
+    同样的几张图片再选一次 → 帖子 ID 一样，是同一条
+    """
+    try:
+        contents = [base64.b64decode(image, validate=True) for image in request.images]
+    except ValueError:
+        contents = []
+    if not contents or not all(content.startswith(b"\xff\xd8") for content in contents):
+        raise HTTPException(400, "没有收到图片。")
+
+    async def ready(image: tuple[bytes, str]) -> tuple[bytes, str]:
+        return image
+
+    images = [(content, "image/jpeg") for content in contents]
+    data = {
+        "id": "shot-" + hashlib.sha256(b"".join(contents)).hexdigest()[:24],
+        "source": "shot",
+        "link": "",
+        "title": time.strftime("截图 %Y-%m-%d %H:%M"),
+        "desc": "",
+        "tags": "",
+        "author": "",
+        "type": "截图",
+    }
+    return await add_note(data, images, [ready(image) for image in images])
+
+
+async def add_note(data: dict, images: list, downloads: list) -> dict:
+    """把一条刚读到的帖子放进内存，返回给页面显示。
+    data：帖子的标题、正文、作者等；images：图片列表，还没下载完的是 None；downloads：每张图片一个协程，结果是 (图片的字节, 类型)
+    """
     note_id = data["id"]
     NOTES.pop(note_id, None)  # 重新读取的帖子算最新的
     NOTES[note_id] = data
-    # 图片在后台下载，这里不等：正文先返回给页面，每张图片下载完一张显示一张（见 image）
-    IMAGES[note_id] = [None] * len(urls)
-    DOWNLOADS[note_id] = [
-        asyncio.create_task(download_one(IMAGES[note_id], i, url, referer)) for i, url in enumerate(urls)
-    ]
+    IMAGES[note_id] = images
+    DOWNLOADS[note_id] = [asyncio.create_task(download) for download in downloads]
     TEXTS[note_id] = {}
     POST_JOBS.pop(note_id, None)  # 同一个帖子重新读取时，图片也重新识别
     TEXT_TASKS.pop(note_id, None)
@@ -359,7 +400,7 @@ async def note(request: NoteRequest):
         await save(note_id)
         saved = True
     return data | {
-        "images": [f"/img/{note_id}/{i}" for i in range(len(urls))],
+        "images": [f"/img/{note_id}/{i}" for i in range(len(images))],
         "saved": saved,
     }
 
@@ -477,7 +518,7 @@ async def read_zhihu(link: str) -> dict:
         result = await (asyncio.wrap_future(pending) if isinstance(pending, Future) else pending)
     if result["state"] == "login":
         if result.get("blocked") and ZHIHU_BROWSER:
-            raise HTTPException(401, {"code": "zhihu_phone", "message": "知乎不让服务器读，要用 iPhone 来读。"})
+            raise HTTPException(401, {"code": "zhihu_phone", "message": "知乎不让服务器读。在知乎 App 里截图，再点上面的图片按钮选中。"})
         message = "知乎限制了这次访问，请先登录。" if result.get("blocked") else "这条知乎内容要登录才能看。"
         raise HTTPException(401, {"code": "zhihu_login", "message": message})
     if result["state"] != "ok":
